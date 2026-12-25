@@ -295,22 +295,6 @@
             font-display: swap; src: url(fonts/nunito-vietnamese.woff2) format('woff2');
             unicode-range: U+0102-0103, U+0110-0111, U+0128-0129, U+0168-0169, U+01A0-01A1, U+01AF-01B0, U+0300-0301, U+0303-0304, U+0308-0309, U+0323, U+0329, U+1EA0-1EF9, U+20AB;
         }
-        /* The teacher's hand on the board, in two faces (both SIL OFL, licences in
-           fonts/). Caveat writes the Latin, the digits and the symbols: Gveret
-           Levin's own digits are too close to Hebrew letters for working (its 9
-           reads as פ), so it is only given the Hebrew range. */
-        @font-face {
-            font-family: 'Board Latin'; font-style: normal; font-weight: 600;
-            font-display: swap; src: url(fonts/caveat-latin.woff2) format('woff2');
-            size-adjust: 118%;   /* Caveat runs small beside Gveret Levin's Hebrew */
-            unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
-        }
-        @font-face {
-            font-family: 'Board Hebrew'; font-style: normal; font-weight: 400;
-            font-display: swap; src: url(fonts/gveret-levin-hebrew.woff2) format('woff2');
-            unicode-range: U+0307-0308, U+0590-05FF, U+200C-2010, U+20AA, U+25CC, U+FB1D-FB4F;
-        }
-
         /* The stand-in for the moment before Nunito paints, and for the case where
            it never arrives at all. Measured against Nunito, not guessed: same width
            to within 1%, and the vertical overrides give it Nunito's line box
@@ -365,8 +349,8 @@
             /* ---- Colour -------------------------------------------------------
                Five hues, each with a job. Green is the product (progress, primary
                action). Blue explains (diagrams, links, focus). Amber warns and marks
-               a review as due. Red destroys or fails. Violet marks an analogy — a
-               deliberate aside from the main explanation, not new fact.
+               a review as due. Red destroys or fails. Violet is the second
+               side of a comparison, next to blue.
                Every `-text` value clears 4.5:1 on its paired surface, every `fill`
                clears 4.5:1 under white label text. ---- */
             --brand:              #3E8523;
@@ -417,7 +401,7 @@
             --dot:        var(--brand);
             --dot-ring:   rgba(62, 133, 35, 0.25);
 
-            --accent:             #7C3FBF;   /* the analogy box */
+            --accent:             #7C3FBF;   /* the other side of a comparison */
             --accent-strong:      #6D34AB;
             --accent-tint:        #F4EDFD;
             --accent-tint-hover:  #ECE0FB;
@@ -756,12 +740,6 @@
             color: var(--text);
         }
         .app-title { display: flex; align-items: center; gap: var(--sp-2); }
-        .subtitle {
-            color: var(--text-muted);
-            font-size: var(--fs-sm);
-            line-height: var(--lh-snug);
-            max-width: 46ch;
-        }
         .app-header-actions { display: flex; align-items: center; gap: var(--sp-2); }
 
         /* ---- HUD: streak and XP. Two numbers that actually move — a third derived
@@ -1099,51 +1077,33 @@
         }
 
         /* ---- Callouts: one shape, one set of paddings, tone chosen by modifier ---- */
-        .concept-text, .example-box, .analogy-box, .misconception-box, .explore-insight,
-        .hint-box, .worked-why, .preview-why, .summary-facts,
+        .misconception-box, .explore-insight, .hint-box,
         .error-message, .info-message {
             --callout-tint: var(--surface-sunken);
-            --callout-rule: var(--border-strong);
             background: var(--callout-tint);
-            border-inline-start: 3px solid var(--callout-rule);
             border-radius: var(--r-sm);
             padding: var(--sp-4);
             line-height: var(--lh-prose);
             color: var(--text);
         }
-        .concept-text { margin: var(--sp-5) 0; --callout-tint: var(--info-tint); --callout-rule: var(--info); }
-        .example-box  { margin: var(--sp-5) 0; --callout-tint: var(--brand-tint); --callout-rule: var(--brand); }
-        .analogy-box  { margin-top: var(--sp-4); --callout-tint: var(--accent-tint); --callout-rule: var(--accent); }
-        .misconception-box { margin: var(--sp-5) 0; --callout-tint: var(--danger-tint); --callout-rule: var(--danger); }
-        .hint-box     { margin-top: var(--sp-3); --callout-tint: var(--warn-tint); --callout-rule: var(--warn); }
-        .worked-why   { margin-top: var(--sp-1); --callout-tint: var(--brand-tint); --callout-rule: var(--brand); }
-        .preview-why  { --callout-tint: var(--info-tint); --callout-rule: var(--info); }
-        .summary-facts { margin: var(--sp-5) 0; --callout-tint: var(--surface-sunken); --callout-rule: var(--border-strong); }
-        .summary-facts ul { margin: var(--sp-2) 0 0; padding-inline-start: var(--sp-5); }
-        .summary-facts li { margin-bottom: var(--sp-1); }
-        .error-message { --callout-tint: var(--danger-tint); --callout-rule: var(--danger); color: var(--danger-strong); font-weight: 600; }
-        .info-message  { --callout-tint: var(--info-tint); --callout-rule: var(--info); }
+        .misconception-box { margin: var(--sp-3) 0; --callout-tint: var(--danger-tint); }
+        .hint-box     { margin-top: var(--sp-3); --callout-tint: var(--warn-tint); }
+        .error-message { --callout-tint: var(--danger-tint); color: var(--danger-strong); font-weight: 600; }
+        .info-message  { --callout-tint: var(--info-tint); }
 
-        /* Where a card's claim comes from in the learner's own document. Quiet on
-           purpose: it is there to be checked, not read every time. */
-        .card-source {
-            margin-top: var(--sp-3); padding-inline-start: var(--sp-3);
-            border-inline-start: 2px solid var(--border-strong);
-            color: var(--text-muted); font-size: var(--fs-sm); line-height: var(--lh-snug);
-        }
-        .card-source-label { display: block; font-weight: 700; font-size: var(--fs-xs); margin-bottom: 2px; }
+        /* What a card says about its figure: plain text, big enough to read once. */
+        .concept-text { margin: var(--sp-3) 0; font-size: var(--fs-lg); font-weight: 600; line-height: var(--lh-body); }
 
-        .example-label, .analogy-label, .why-label {
-            display: block; font-weight: 700; font-size: var(--fs-sm);
-            margin-bottom: var(--sp-1);
-        }
-        .example-label { color: var(--brand-strong); }
-        .analogy-label { color: var(--accent-strong); }
-        .why-label {
-            color: var(--info-strong); font-size: var(--fs-xs);
-            letter-spacing: 0.08em; text-transform: uppercase;
-        }
-        .preview-why:empty { display: none; }
+        /* What to take away, ticked off. */
+        .summary-facts { list-style: none; margin: var(--sp-4) 0; padding: 0; display: grid; gap: var(--sp-3); }
+        .summary-facts li, .misconception-box { display: flex; gap: var(--sp-3); align-items: flex-start; font-weight: 600; line-height: var(--lh-body); }
+        .summary-facts svg { flex: none; margin-top: 0.3em; color: var(--brand); }
+        .misconception-box svg { flex: none; margin-top: 0.4em; color: var(--danger); }
+
+        /* Where a card's claim comes from in the learner's own document: there to
+           be checked, not read every time. */
+        .card-source { color: var(--text-muted); font-size: var(--fs-sm); line-height: var(--lh-body); }
+        .card-source summary { cursor: pointer; font-weight: 700; padding-block: var(--sp-2); width: fit-content; }
 
         /* ---- Chips: one pill, three roles ---- */
         .meta-chip, .review-chip, .plan-status {
@@ -1276,27 +1236,30 @@
         /* ========================== Home: source picker ========================== */
         .source-picker { animation: slideUp var(--dur-3) var(--ease) both; }
         .demo-lesson-banner {
-            display: flex; align-items: center; gap: var(--sp-3); width: 100%;
-            background: var(--info-tint); border: 1px solid var(--info-border);
-            border-radius: var(--r-md); padding: var(--sp-3) var(--sp-4);
-            margin-bottom: var(--sp-5); text-align: start; cursor: pointer;
-            transition: background var(--dur-2) var(--ease);
+            display: flex; align-items: center; justify-content: center; gap: var(--sp-2);
+            width: 100%; min-height: var(--tap); margin-top: var(--sp-3);
+            background: none; border: none; cursor: pointer;
+            color: var(--info-strong); font-size: var(--fs-sm); font-weight: 700;
         }
-        .demo-lesson-banner:hover { background: var(--info-border); }
-        .demo-lesson-banner-icon { font-size: var(--fs-h2); display: inline-flex; flex: none; color: var(--info-strong); }
-        .demo-lesson-banner-text { display: flex; flex-direction: column; gap: 2px; flex: 1; min-width: 0; }
-        .demo-lesson-banner-text strong { font-size: var(--fs-sm); color: var(--info-strong); }
-        .demo-lesson-banner-text span { font-size: var(--fs-xs); color: var(--text-muted); }
-        .demo-lesson-banner-arrow { flex: none; color: var(--info-strong); }
-        .course-name-field { margin-bottom: var(--sp-5); }
-        /* Who the course is for and how they will be tested. Two short native
-           selects rather than a step of their own: both are optional, and an
-           upload that needs two extra screens is an upload fewer people start. */
-        .learner-fields {
-            display: grid; grid-template-columns: 1fr 1fr; gap: var(--sp-3);
-            margin-bottom: var(--sp-5);
+        .demo-lesson-banner:hover { text-decoration: underline; }
+        .demo-lesson-banner-icon { display: inline-flex; flex: none; }
+
+        /* Everything about a new course that has a sensible default. */
+        .course-options { margin-top: var(--sp-4); border: 1px solid var(--border); border-radius: var(--r-md); background: var(--surface); }
+        .course-options > summary {
+            display: flex; align-items: center; justify-content: space-between; min-height: var(--tap);
+            padding: 0 var(--sp-4); cursor: pointer; list-style: none;
+            font-weight: 700; font-size: var(--fs-sm); color: var(--text-muted);
         }
-        .learner-fields .field-hint { grid-column: 1 / -1; margin-top: 0; }
+        .course-options > summary::-webkit-details-marker { display: none; }
+        .course-options > summary::after {
+            content: ''; width: 8px; height: 8px; margin-inline-end: 3px;
+            border: solid currentColor; border-width: 0 2px 2px 0;
+            transform: translateY(-2px) rotate(45deg); transition: transform var(--dur-2) var(--ease);
+        }
+        .course-options[open] > summary::after { transform: translateY(2px) rotate(225deg); }
+        .course-options-body { display: grid; gap: var(--sp-4); padding: var(--sp-2) var(--sp-4) var(--sp-4); }
+        .learner-fields { display: grid; grid-template-columns: 1fr 1fr; gap: var(--sp-3); }
         select.auth-input {
             -webkit-appearance: menulist; appearance: auto;
             min-height: var(--tap); padding-block: 0; padding-inline: var(--sp-3);
@@ -1314,7 +1277,6 @@
             border: 1px solid var(--border-strong);
             border-radius: var(--r-md);
             padding: var(--sp-3) var(--sp-4);
-            margin-bottom: var(--sp-5);
             cursor: pointer;
         }
         .switch-row:hover { border-color: var(--info); }
@@ -1343,7 +1305,7 @@
             display: flex; flex-direction: column; align-items: center; justify-content: center;
             gap: var(--sp-2);
             width: 100%;
-            min-height: 200px;
+            min-height: 240px;
             background: var(--surface);
             border: 2px dashed var(--border-strong);
             border-radius: var(--r-lg);
@@ -1358,7 +1320,7 @@
             background: var(--brand-tint);
         }
         .upload-icon {
-            width: 44px; height: 44px; margin-bottom: var(--sp-1);
+            width: 64px; height: 64px; margin-bottom: var(--sp-2);
             display: grid; place-items: center;
             border-radius: var(--r-full);
             background: var(--brand-tint); color: var(--brand-strong);
@@ -1367,7 +1329,7 @@
         .upload-section:hover .upload-icon, .upload-section.is-dragging .upload-icon {
             background: var(--surface);
         }
-        .upload-text { font-size: var(--fs-body); font-weight: 700; }
+        .upload-text { font-size: var(--fs-h3); font-weight: 800; }
         .upload-hint { color: var(--text-muted); font-size: var(--fs-sm); }
         input[type="file"] { display: none; }
 
@@ -2046,16 +2008,12 @@
         #loadingDot { --size: 40px; }
 
         /* Lesson preview */
-        .preview-num {
-            width: 44px; height: 44px; border-radius: 50%;
-            display: grid; place-items: center; margin-bottom: var(--sp-4);
-            font-weight: 800; color: var(--text-inverse);
-            background: var(--brand);
-            font-variant-numeric: tabular-nums;
-        }
         .preview-title { font-size: var(--fs-h2); font-weight: 800; margin-bottom: var(--sp-2); line-height: var(--lh-tight); }
         .preview-desc { color: var(--text-muted); line-height: var(--lh-body); font-size: var(--fs-sm); margin-bottom: var(--sp-4); }
-        .preview-chips { display: flex; flex-wrap: wrap; gap: var(--sp-2); margin: var(--sp-4) 0 var(--sp-6); }
+        .preview-chips { display: flex; flex-wrap: wrap; gap: var(--sp-2); margin-bottom: var(--sp-5); }
+        .difficulty { display: inline-flex; align-items: center; gap: 3px; min-height: 26px; }
+        .difficulty i { width: 18px; height: 6px; border-radius: 3px; background: var(--border-strong); }
+        .difficulty i.on { background: var(--brand); }
         .preview-actions { display: flex; flex-direction: column; gap: var(--sp-2); }
         .preview-actions .button { width: 100%; }
 
@@ -2157,49 +2115,14 @@
         }
         .back-btn:hover { background: var(--surface-sunken); color: var(--text); }
 
-        .lesson-breadcrumb {
-            flex: none;
-            display: flex; align-items: center; gap: var(--sp-2);
-            padding: 0 var(--sp-4) var(--sp-1);
-            width: 100%; max-width: calc(var(--content-max) + var(--sp-10)); margin-inline: auto;
-            font-size: var(--fs-xs); font-weight: 700;
-            overflow: hidden;
-        }
-        .breadcrumb-home {
-            display: inline-flex; align-items: center; gap: 5px;
-            background: none; border: none; padding: 0;
-            font: inherit; font-weight: 700; color: var(--brand-strong);
-            cursor: pointer;
-            max-width: 65%;
-            overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-        }
-        .breadcrumb-home:hover, .breadcrumb-home:focus-visible { text-decoration: underline; }
-        .breadcrumb-home svg { flex: none; width: 13px; height: 13px; }
-        .breadcrumb-sep, .breadcrumb-here { flex: none; color: var(--text-subtle); }
-        .breadcrumb-here { flex: 1 1 auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-
-        .topbar-title-row {
-            flex: none;
-            display: flex; align-items: center; justify-content: space-between;
-            gap: var(--sp-3);
-            padding: 0 var(--sp-4) var(--sp-3);
-            width: 100%; max-width: calc(var(--content-max) + var(--sp-10)); margin-inline: auto;
-        }
-        .topbar-title {
-            font-size: var(--fs-sm); font-weight: 700; color: var(--text-muted);
-            overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-        }
-        .topbar-xp {
-            font-size: var(--fs-xs); font-weight: 800; color: var(--warn-text);
-            background: var(--warn-tint);
-            border: 1px solid var(--warn-border);
-            padding: var(--sp-1) var(--sp-3); border-radius: var(--r-full);
-            white-space: nowrap;
+        /* How far through the lesson: one bar that glides. */
+        .lesson-bar { height: 12px; border-radius: var(--r-full); background: var(--surface-sunken); overflow: hidden; }
+        .lesson-bar span {
+            display: block; height: 100%; width: 4%; border-radius: inherit;
+            background: var(--brand); transition: width var(--dur-3) var(--ease);
         }
 
-        /* Segmented step progress: one bar per step. A 6px radius on an 8px-tall
-           segment turned a 16-step lesson into a row of dots, so the radius is
-           fixed at 3px and reads as segments at any step count. */
+        /* First-run steps: one segment each, since there are only a few. */
         .lesson-step-bar { display: flex; gap: 3px; height: 8px; }
         .step-segment {
             flex: 1;
@@ -2220,10 +2143,15 @@
         }
         /* Constrain the column, not each child — otherwise a shrink-wrapped child
            (like a button) drifts off-centre. */
-        .lesson-scroll-inner { max-width: var(--content-max); margin: 0 auto; width: 100%; }
-        .lesson-scroll-pad { height: var(--sp-10); }
-
-        .lesson-meta { display: flex; flex-wrap: wrap; gap: var(--sp-2); margin-bottom: var(--sp-6); }
+        .lesson-scroll-inner { max-width: 600px; margin: 0 auto; width: 100%; min-height: 100%; display: flex; }
+        #lessonExplanation {
+            flex: 1; min-width: 0; display: flex; flex-direction: column;
+            padding-block: var(--sp-5) calc(var(--sp-4) + env(safe-area-inset-bottom, 0px));
+            animation: step-in var(--dur-3) var(--ease);
+        }
+        #lessonExplanation > * { flex: none; }
+        @keyframes step-in { from { opacity: 0; transform: translateY(10px); } }
+        @media (prefers-reduced-motion: reduce) { #lessonExplanation { animation: none; } }
 
         /* The verdict banner: slides up from the bottom with the explanation and the
            only button that matters at that moment. Grid rows animate to the content's
@@ -2240,7 +2168,6 @@
             padding: var(--sp-4) var(--sp-4) calc(var(--sp-4) + env(safe-area-inset-bottom, 0px));
         }
         .ask-head { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-3); margin-bottom: var(--sp-2); }
-        .ask-note { color: var(--text-muted); font-size: var(--fs-sm); margin: 0 0 var(--sp-3); }
         .ask-log { display: grid; gap: var(--sp-3); margin-bottom: var(--sp-3); }
         .ask-q { font-weight: 700; }
         .ask-a { white-space: pre-wrap; line-height: var(--lh-prose); }
@@ -2261,7 +2188,7 @@
         .feedback-bar.feedback-bad { background: var(--danger-tint); border-top-color: var(--danger-border); }
         .feedback-inner {
             padding: var(--sp-4) var(--sp-5) calc(var(--sp-4) + env(safe-area-inset-bottom, 0px));
-            max-width: var(--content-max); margin-inline: auto; width: 100%;
+            max-width: calc(600px + 2 * var(--sp-5)); margin-inline: auto; width: 100%;
         }
         .feedback-bar .feedback-head {
             display: flex; align-items: center; gap: var(--sp-2);
@@ -2293,15 +2220,8 @@
             --btn-bg: var(--warn-text); --btn-bg-hover: var(--warn-text); --btn-edge: var(--warn-text);
         }
 
-        /* Streamed progress: what is being written, and how far in it is. The
-           bar is only drawn when there is a real fraction behind it — a
-           made-up percentage is worse than none, because it is believed.
-           Both sit inside .loading-card, a flex column with its own gap, so
-           neither carries a margin of its own. */
-        .loading-detail {
-            font-size: var(--fs-sm); font-weight: 600;
-            color: var(--text-muted); text-align: center;
-        }
+        /* How far along the wait is. The bar is only drawn when there is a real fraction behind it: a
+           made-up percentage is worse than none, because it is believed. */
         .loading-bar {
             width: 100%; height: 6px;
             background: var(--surface-sunken); border-radius: var(--r-xs);
@@ -2314,32 +2234,6 @@
         }
         @media (prefers-reduced-motion: reduce) {
             .loading-bar > span { transition: none; }
-        }
-
-        .loading-stages {
-            list-style: none; margin: var(--sp-4) 0 0; padding: 0;
-            display: grid; gap: var(--sp-2); text-align: start; width: 100%;
-        }
-        .loading-stages li {
-            display: flex; align-items: center; gap: var(--sp-3);
-            font-size: var(--fs-sm); font-weight: 600; color: var(--text-muted);
-        }
-        .loading-stages .stage-mark {
-            flex: none; width: 1.25rem; height: 1.25rem; border-radius: 50%;
-            border: 2px solid var(--border); display: grid; place-items: center;
-            font-size: 0.7rem; line-height: 1;
-        }
-        .loading-stages li.is-now { color: var(--text); }
-        .loading-stages li.is-now .stage-mark {
-            border-color: var(--brand); border-right-color: transparent;
-            animation: stage-spin 900ms linear infinite;
-        }
-        .loading-stages li.is-done .stage-mark {
-            border-color: var(--brand); background: var(--brand); color: var(--text-inverse);
-        }
-        @keyframes stage-spin { to { transform: rotate(360deg); } }
-        @media (prefers-reduced-motion: reduce) {
-            .loading-stages li.is-now .stage-mark { animation: none; border-right-color: var(--brand); }
         }
 
         .tutor-thinking { display: flex; align-items: center; gap: var(--sp-3); color: var(--text-muted); font-size: var(--fs-sm); }
@@ -2364,14 +2258,26 @@
         }
         .challenge-eyebrow { color: var(--warn-text); }
         .step-note { color: var(--text-muted); font-size: var(--fs-sm); margin: var(--sp-2) 0 var(--sp-4); font-weight: 600; }
-        .step-next { margin-top: var(--sp-6); }
+        /* The one button that moves on: always the same place, always in reach. */
+        #lessonExplanation .step-next {
+            position: sticky; bottom: var(--sp-4); z-index: 5;
+            width: 100%; margin-top: auto; align-self: stretch;
+            box-shadow: 0 var(--sp-4) 0 var(--sp-4) var(--surface);
+        }
+        /* Room above it on a step that fills the screen. */
+        #lessonExplanation > :nth-last-child(2):not(.step-eyebrow) { margin-bottom: var(--sp-6); }
+        /* A screen that only shows something sits in the middle; one that will grow
+           or ask starts at the top. */
+        #lessonExplanation:is([data-step="hook"], [data-step="card"], [data-step="summary"]) > :first-child { margin-top: auto; }
+        .hook-topic { color: var(--info-strong); font-weight: 800; font-size: var(--fs-sm); margin-bottom: var(--sp-2); }
+        .hook-text { font-size: var(--fs-h1); font-weight: 800; line-height: var(--lh-snug); margin-bottom: var(--sp-3); text-wrap: balance; }
 
         /* The explore step: the figure is the content, so it gets the room,
            and the insight only arrives once the learner has touched it. */
         .explore-figure { margin: var(--sp-4) 0 var(--sp-2); }
         .explore-insight {
             margin-top: var(--sp-4);
-            --callout-tint: var(--brand-tint); --callout-rule: var(--brand);
+            --callout-tint: var(--brand-tint);
         }
         .explore-insight.appear { animation: insight-in 260ms ease-out both; }
         @keyframes insight-in {
@@ -2383,128 +2289,54 @@
         }
         .step-next[disabled] { opacity: 0.45; cursor: not-allowed; filter: saturate(0.4); }
 
-        /* ======================= The teaching board =======================
-           A worked solution is written, not displayed: each line appears word by
-           word in the teacher's hand, a drawn arrow leads to the note that says
-           why, and the answer gets underlined. Graph paper in the light theme, a
-           chalkboard in the dark one. app.js: renderBoard / boardController. */
-        :root {
-            --board-bg: #FFFDF6;
-            --board-grid: rgba(64, 120, 190, 0.13);
-            --board-ink: #1E2B4A;
-            --board-note: #C2412D;
-            --board-mark: #E2A100;
-            --board-edge: #E6DFC8;
+        /* ======================= A worked solution =======================
+           The exercise large at the top, then one line of working at a time: a
+           pill that says what was done, the result under it, and whatever is new
+           in that result in colour. app.js: renderSolution / solutionController. */
+        .solution { margin: var(--sp-4) 0; text-align: center; }
+        .sol-problem, .sol-line {
+            width: fit-content; max-width: 100%; margin-inline: auto;
+            padding: var(--sp-2) var(--sp-5); border-radius: var(--r-md);
+            font-weight: 700; line-height: var(--lh-snug); overflow-wrap: anywhere;
         }
-        @media (prefers-color-scheme: dark) {
-            :root:not([data-theme="light"]) {
-                --board-bg: #1D3A2F; --board-grid: rgba(255, 255, 255, 0.05);
-                --board-ink: #F2F0E6; --board-note: #F5C04A; --board-mark: #8FD4F5; --board-edge: #4A3A24;
-            }
+        .sol-problem {
+            width: 100%; padding: var(--sp-5) var(--sp-4);
+            background: var(--info-tint); color: var(--info-strong);
+            border-radius: var(--r-lg); font-size: var(--fs-h2); font-weight: 800;
         }
-        :root[data-theme="dark"] {
-            --board-bg: #1D3A2F; --board-grid: rgba(255, 255, 255, 0.05);
-            --board-ink: #F2F0E6; --board-note: #F5C04A; --board-mark: #8FD4F5; --board-edge: #4A3A24;
+        .sol-line { font-size: var(--fs-lg); }
+        .sol-line mark { background: none; color: var(--info-strong); font-weight: 800; }
+        .sol-step { scroll-margin-bottom: 110px; animation: sol-in var(--dur-3) var(--ease) both; }
+        /* A solution that plays itself keeps its full height from the start, so
+           what is under it stays put. */
+        [data-solution-auto] .sol-step[hidden] { display: block !important; visibility: hidden; animation: none; }
+        /* The reason sits on the line that joins one result to the next. */
+        .sol-note {
+            position: relative; display: grid; place-items: center;
+            min-height: 34px; padding: var(--sp-2) 0;
         }
-        .board {
-            margin: var(--sp-4) 0;
-            padding: var(--sp-5) var(--sp-5) var(--sp-4);
-            background-color: var(--board-bg);
-            background-image:
-                linear-gradient(var(--board-grid) 1px, transparent 1px),
-                linear-gradient(90deg, var(--board-grid) 1px, transparent 1px);
-            background-size: 22px 22px;
-            border: 6px solid var(--board-edge);
-            border-radius: var(--r-md);
-            color: var(--board-ink);
-            font-family: 'Board Latin', 'Board Hebrew', var(--font);
-            font-size: 1.36rem; line-height: 1.5;
-            word-spacing: 0.12em;   /* Caveat's space is narrow next to a Hebrew word */
-            box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.06);
+        .sol-note::before {
+            content: ''; position: absolute; inset-block: 0; left: 50%; width: 2px;
+            margin-left: -1px; background: var(--border-strong); border-radius: 1px;
         }
-        .board { position: relative; }
-        /* One SVG over the whole board for the arrows; each arrow is measured
-           from where its two expressions actually landed (arrowPath in app.js). */
-        .bd-arrows {
-            position: absolute; inset: 0; width: 100%; height: 100%;
-            overflow: visible; pointer-events: none; color: var(--board-note);
+        .sol-note span {
+            position: relative; max-width: 100%;
+            padding: var(--sp-1) var(--sp-3); border-radius: var(--r-full);
+            background: var(--surface); border: 1px solid var(--border-strong);
+            color: var(--text-muted); font-size: var(--fs-sm); font-weight: 700;
+            line-height: var(--lh-snug);
         }
-        .bd-arrow, .bd-arrow-head {
-            fill: none; stroke: currentColor; stroke-width: 2.6;
-            stroke-linecap: round; stroke-linejoin: round;
-            stroke-dasharray: 1; stroke-dashoffset: 1;
-            animation: board-draw 650ms ease-in-out forwards;
+        .sol-step.is-final .sol-line {
+            background: var(--brand-tint); color: var(--brand-strong);
+            border: 2px solid var(--brand); font-size: var(--fs-h2); font-weight: 800;
         }
-        .bd-arrow-head { animation-duration: 180ms; animation-delay: 560ms; }
-        .board-problem { text-align: center; font-size: 1.75rem; line-height: 1.3; padding: 2px 0 4px; }
-        .bd-flow { display: grid; }
-        .bd-gap {
-            /* Room for the arrow: down from the line above, the reason, the
-               arrow's run across under it, and down into the next line. */
-            min-height: 46px; padding: 14px 10px 30px; text-align: center;
-        }
-        .bd-label { color: var(--board-note); font-size: 1.14rem; line-height: 1.3; }
-        .bd-expr { display: flex; justify-content: flex-start; padding-inline: 6px; }
-        .bd-expr.side-end { justify-content: flex-end; }
-        .bd-text { font-size: 1.62rem; line-height: 1.3; }
-        .board-problem .bd-text { font-size: inherit; }
+        .sol-step.is-final .sol-line mark { color: inherit; }
+        @keyframes sol-in { from { opacity: 0; transform: translateY(-8px); } }
+        @media (prefers-reduced-motion: reduce) { .sol-step { animation: none; } }
 
-        /* The pen. Text is revealed in the direction it is written, and a tip
-           rides the edge of what has been written so far. */
-        .pen-wrap { position: relative; display: inline-block; max-width: 100%; }
-        .pen-text {
-            display: inline-block;
-            -webkit-clip-path: inset(-20% 100% -20% -6%); clip-path: inset(-20% 100% -20% -6%);
-            animation: pen-write-ltr var(--ms, 700ms) linear var(--at, 0ms) forwards;
-        }
-        .pen-wrap[dir="rtl"] .pen-text {
-            -webkit-clip-path: inset(-20% -6% -20% 100%); clip-path: inset(-20% -6% -20% 100%);
-            animation-name: pen-write-rtl;
-        }
-        .pen-tip {
-            position: absolute; top: 10%; bottom: 10%; width: 3px; border-radius: 2px;
-            background: currentColor; opacity: 0;
-            animation: pen-tip-ltr var(--ms, 700ms) linear var(--at, 0ms) forwards;
-        }
-        .pen-wrap[dir="rtl"] .pen-tip { animation-name: pen-tip-rtl; }
-        /* Why it matters, written above the working (the hook's sentence). */
-        .board-lead { font-size: 1.36rem; line-height: 1.45; margin-bottom: var(--sp-3); }
-        .board-problem { --at: 100ms; --ms: 900ms; }   /* inherited by its pen; a board with a lead starts later */
-        .bd-label .pen-text, .bd-label .pen-tip { --at: var(--label-at); --ms: var(--label-ms); }
-        .bd-expr .pen-text, .bd-expr .pen-tip { --at: var(--expr-at); --ms: var(--expr-ms); }
-        @keyframes pen-write-ltr { to { -webkit-clip-path: inset(-20% -6% -20% -6%); clip-path: inset(-20% -6% -20% -6%); } }
-        @keyframes pen-write-rtl { to { -webkit-clip-path: inset(-20% -6% -20% -6%); clip-path: inset(-20% -6% -20% -6%); } }
-        @keyframes pen-tip-ltr { 0% { left: 0; opacity: 0.85; } 97% { left: 100%; opacity: 0.85; } 100% { left: 100%; opacity: 0; } }
-        @keyframes pen-tip-rtl { 0% { right: 0; opacity: 0.85; } 97% { right: 100%; opacity: 0.85; } 100% { right: 100%; opacity: 0; } }
-
-        /* The answer, underlined once it is written. */
-        .bd-step.is-final .bd-expr .bd-text::after {
-            content: ''; position: absolute; left: -6%; right: -6%; bottom: -5px; height: 4px;
-            border-radius: 3px; background: var(--board-mark);
-            transform: scaleX(0) rotate(-1deg); transform-origin: left center;
-            animation: board-mark 450ms ease-out var(--mark-at, 0ms) forwards;
-        }
-        .bd-step.is-final .bd-expr .bd-text[dir="rtl"]::after { transform-origin: right center; }
-        @keyframes board-mark { to { transform: scaleX(1) rotate(-1deg); } }
-
-        /* "Show all", and reduced motion: everything simply there. */
-        .is-instant, .is-instant .pen-text, .is-instant .bd-text::after { animation: none !important; }
-        .bd-arrow.is-instant, .bd-arrow-head.is-instant { stroke-dashoffset: 0; }
-        .is-instant .pen-text { -webkit-clip-path: none; clip-path: none; }
-        .is-instant .pen-tip { display: none; }
-        .bd-step.is-final.is-instant .bd-expr .bd-text::after { transform: scaleX(1) rotate(-1deg); }
-        .ink { opacity: 0; animation: board-ink 280ms ease forwards; animation-delay: calc(var(--i, 0) * 55ms); }
-        @keyframes board-ink { from { opacity: 0; filter: blur(2px); } to { opacity: 1; filter: none; } }
-        @keyframes board-draw { to { stroke-dashoffset: 0; } }
-        .board-controls { display: flex; flex-wrap: wrap; gap: var(--sp-2); margin-top: var(--sp-4); font-family: var(--font); }
-        .board-controls .button { font-size: var(--fs-sm); }
-        .paper-prompt {
-            margin: var(--sp-4) 0; padding: var(--sp-4);
-            border: 2px dashed var(--border-strong); border-radius: var(--r-md);
-        }
-        .paper-prompt p { margin: 0 0 var(--sp-3); font-weight: 700; }
         .paper-actions, .paper-assess { display: flex; flex-wrap: wrap; gap: var(--sp-2); }
-        .paper-assess { margin-top: var(--sp-4); }
+        .paper-actions .button, .paper-assess .button { flex: 1; padding-inline: var(--sp-2); }
+        .paper-assess, .paper-actions { margin-top: var(--sp-4); }
         /* A practice sheet's printable copy (printPracticeSheet in app.js). It
            exists only while printing, and is the only thing printed. */
         #printSheetHost { display: none; }
@@ -2516,17 +2348,9 @@
             #printSheetHost .print-answers { break-before: page; }
             #printSheetHost .print-answers > ol > li { margin-bottom: 12pt; break-inside: avoid; }
         }
-        @media (prefers-reduced-motion: reduce) {
-            .ink { animation: none; opacity: 1; }
-            .bd-arrow, .bd-arrow-head { animation: none; stroke-dashoffset: 0; }
-            .pen-text { animation: none; -webkit-clip-path: none; clip-path: none; }
-            .pen-tip { display: none; }
-            .bd-step.is-final .bd-expr .bd-text::after { animation: none; transform: scaleX(1) rotate(-1deg); }
-        }
+        .card-idea { font-size: var(--fs-h1); font-weight: 800; margin-bottom: var(--sp-2); line-height: var(--lh-tight); text-wrap: balance; }
 
-        .card-idea { font-size: var(--fs-h2); font-weight: 800; margin-bottom: var(--sp-3); line-height: var(--lh-tight); }
-
-        .question-text { font-size: var(--fs-lg); margin-bottom: var(--sp-5); font-weight: 700; line-height: var(--lh-snug); }
+        .question-text { font-size: var(--fs-h2); margin-bottom: var(--sp-5); font-weight: 700; line-height: var(--lh-snug); }
         .options { display: flex; flex-direction: column; gap: var(--sp-2); }
 
         .option {
@@ -2671,27 +2495,6 @@
         .match-item.selected { border-color: var(--info); background: var(--info-tint); }
         .match-item.matched { cursor: default; opacity: 0.9; }
 
-        .worked-list { margin: var(--sp-5) 0; display: flex; flex-direction: column; gap: var(--sp-2); }
-        .worked-reveal {
-            width: 100%; text-align: start; display: flex; align-items: center; gap: var(--sp-3);
-            min-height: 56px;
-            background: var(--surface); border: 1px solid var(--border-strong); color: var(--text);
-            border-radius: var(--r-md); padding: var(--sp-3) var(--sp-4); cursor: pointer;
-            font-size: var(--fs-body); font-weight: 700; font-family: var(--font);
-            line-height: var(--lh-snug);
-            transition: border-color var(--dur-2) var(--ease), background var(--dur-2) var(--ease);
-        }
-        .worked-reveal:hover { border-color: var(--info); }
-        .worked-reveal.revealed { border-color: var(--brand); background: var(--brand-tint); }
-        .worked-num {
-            flex: none; width: 26px; height: 26px; border-radius: 50%;
-            background: var(--info); color: var(--text-inverse); font-weight: 800; font-size: var(--fs-xs);
-            display: grid; place-items: center;
-        }
-        .worked-reveal.revealed .worked-num { background: var(--brand); }
-
-        .hint-btn { margin-top: var(--sp-4); }
-
         /* The memory check's verdict is rendered inline in the step rather than in
            the docked banner, and had no styling at all — it read as loose text with
            a button after it. */
@@ -2740,27 +2543,30 @@
            Diagrams the model returns as structured specs. One neutral frame, blue as
            the single explanatory accent — never a different colour per diagram. */
         .visual {
-            margin: var(--sp-6) 0; padding: var(--sp-5);
+            margin: var(--sp-4) 0; padding: var(--sp-4);
             background: var(--bg);
-            border: 1px solid var(--border);
             border-radius: var(--r-lg);
         }
 
-        .vis-flow { display: flex; align-items: stretch; gap: var(--sp-1); flex-wrap: wrap; }
+        .vis-flow { display: flex; align-items: stretch; gap: var(--sp-2); }
         .flow-node {
-            flex: 1 1 110px; min-width: 110px; text-align: center;
+            flex: 1 1 0; min-width: 0; text-align: center;
             display: flex; flex-direction: column; align-items: center; gap: var(--sp-2);
+            padding: var(--sp-4) var(--sp-3);
+            background: var(--info-tint); border-radius: var(--r-md);
         }
         .flow-dot {
             width: 32px; height: 32px; border-radius: 50%; display: grid; place-items: center;
             font-weight: 800; font-size: var(--fs-xs); color: var(--text-inverse); flex: none;
             background: var(--info);
         }
-        .flow-label { font-size: var(--fs-sm); color: var(--text); font-weight: 600; line-height: var(--lh-snug); }
-        .flow-arrow { align-self: center; color: var(--border-strong); font-size: var(--fs-h2); padding: 0 2px; }
+        .flow-label { font-size: var(--fs-sm); color: var(--text); font-weight: 700; line-height: var(--lh-snug); }
+        .flow-arrow { align-self: center; color: var(--info); font-size: var(--fs-h2); font-weight: 800; }
 
-        .vis-compare { display: grid; grid-template-columns: 1fr auto 1fr; gap: var(--sp-5); }
-        .cmp-title { font-weight: 700; margin-bottom: var(--sp-3); font-size: var(--fs-sm); color: var(--text); }
+        .vis-compare { display: grid; grid-template-columns: 1fr 1fr; gap: var(--sp-3); }
+        .cmp-col { padding: var(--sp-4); border-radius: var(--r-md); background: var(--info-tint); --side: var(--info); --side-text: var(--info-strong); }
+        .cmp-b { background: var(--accent-tint); --side: var(--accent); --side-text: var(--accent-strong); }
+        .cmp-title { font-weight: 800; margin-bottom: var(--sp-2); font-size: var(--fs-body); color: var(--side-text); }
         .cmp-list { list-style: none; display: flex; flex-direction: column; gap: var(--sp-2); }
         .cmp-list li {
             font-size: var(--fs-sm); color: var(--text); line-height: var(--lh-body);
@@ -2768,9 +2574,8 @@
         }
         .cmp-list li::before {
             content: ''; position: absolute; inset-inline-start: var(--sp-1); top: 9px;
-            width: 5px; height: 5px; border-radius: 50%; background: var(--border-strong);
+            width: 5px; height: 5px; border-radius: 50%; background: var(--side);
         }
-        .cmp-divider { width: 1px; background: var(--border); }
 
         .vis-hierarchy { display: flex; flex-direction: column; align-items: center; }
         .hier-root {
@@ -3053,7 +2858,7 @@
 
         /* ---- Typed-number question ---- */
         .numeric-row { display: flex; align-items: center; gap: var(--sp-3); margin: var(--sp-5) 0 var(--sp-4); }
-        .numeric-input { max-width: 220px; font-family: var(--font-num); font-weight: 700; }
+        .numeric-input { font-size: var(--fs-lg); font-weight: 700; text-align: center; }
         .numeric-input.is-correct { border-color: var(--brand); box-shadow: 0 0 0 3px var(--brand-tint); }
         .numeric-input.is-incorrect { border-color: var(--danger); box-shadow: 0 0 0 3px var(--danger-tint); }
         .numeric-input.shake { animation: shakeTap var(--dur-3) var(--ease); }
@@ -3155,16 +2960,6 @@
         }
         .onb-preview-title { font-size: var(--fs-sm); font-weight: 800; color: var(--text); }
 
-        /* ---- What the app does: one promise per step, not a list of three read
-           top to bottom in one glance. The kicker is the old combined heading,
-           kept only on the first of the three so the run of screens still opens
-           with the overall pitch before narrowing to specifics. ---- */
-        .onb-kicker {
-            font-size: var(--fs-sm); font-weight: 800;
-            text-transform: uppercase; letter-spacing: 0.03em;
-            color: var(--brand-strong);
-            margin-bottom: var(--sp-4);
-        }
         .onb-value-solo { margin-bottom: var(--sp-2); }
         .onb-value-solo-icon {
             width: 56px; height: 56px;
@@ -3242,20 +3037,15 @@
            Generated content follows the course language; the chrome does not. */
         [dir="rtl"] .concept-text,
         [dir="rtl"] .question-text,
-        [dir="rtl"] .board-lead,
         [dir="rtl"] .card-idea,
-        [dir="rtl"] .analogy-box,
         [dir="rtl"] .misconception-box,
-        [dir="rtl"] .example-box,
-        [dir="rtl"] .worked-reveal,
-        [dir="rtl"] .worked-why,
         /* A line that is all formula — an option reading 4(x − 3) — is laid out
            left to right even in a right-to-left lesson; a Hebrew sentence with a
            formula inside stays right to left. Without this the bidi algorithm
            puts a leading number after its parentheses: "(x − 3)4". The
            alignment stays the lesson's. */
         [dir="rtl"] .option, [dir="rtl"] .question-text, [dir="rtl"] .concept-text,
-        [dir="rtl"] .feedback-body, [dir="rtl"] .hint-box, [dir="rtl"] .example-box { unicode-bidi: plaintext; }
+        [dir="rtl"] .feedback-body, [dir="rtl"] .hint-box { unicode-bidi: plaintext; }
         [dir="rtl"] .option,
         [dir="rtl"] .feedback-bar,
         [dir="rtl"] .summary-facts,
@@ -3267,10 +3057,7 @@
            a right-to-left line, their punctuation and numbers change sides:
            "+20 XP" became "20+", "Not marked." became ".Not marked". */
         [dir="rtl"] .step-eyebrow,
-        [dir="rtl"] .step-note,
-        [dir="rtl"] .analogy-label,
-        [dir="rtl"] .example-label,
-        [dir="rtl"] .why-label { direction: ltr; text-align: right; }
+        [dir="rtl"] .step-note { direction: ltr; text-align: right; }
         [dir="rtl"] .complete-screen .step-note { text-align: center; }
         [dir="rtl"] .meta-chip,
         [dir="rtl"] .cstat-val,
@@ -3303,17 +3090,14 @@
             .path-container { padding: var(--sp-5) var(--sp-2) var(--sp-8); }
             .lesson-scroll { padding: var(--sp-2) var(--sp-4) 0; }
             .lesson-topbar { padding: var(--sp-3) var(--sp-3) var(--sp-2); }
-            .topbar-title-row { padding: 0 var(--sp-3) var(--sp-3); }
             .account-card, .review-course, .review-summary { padding: var(--sp-4); }
             .upload-section { min-height: 168px; padding: var(--sp-6) var(--sp-4); }
         }
 
         @media (max-width: 640px) {
-            .vis-compare { grid-template-columns: 1fr; gap: var(--sp-4); }
-            .cmp-divider { width: 100%; height: 1px; }
-            .flow-arrow { transform: rotate(90deg); }
+            .flow-arrow, [dir="rtl"] .flow-arrow { transform: rotate(90deg); line-height: 1; }
             .vis-flow { flex-direction: column; align-items: center; }
-            .flow-node { flex: none; }   /* the 110px basis is a width; in a column it became height */
+            .flow-node { flex: none; width: 100%; flex-direction: row; text-align: start; padding: var(--sp-3) var(--sp-4); gap: var(--sp-3); }
             .match-grid { gap: var(--sp-2); }
             .cycle-arrow { transform: rotate(90deg); }
             .cycle-ring { flex-direction: column; }
@@ -3353,7 +3137,7 @@
 
         .intro-hero {
             display: flex; flex-direction: column; gap: var(--sp-3);
-            margin-bottom: var(--sp-5);
+            max-width: var(--content-max); width: 100%; margin: 0 auto var(--sp-5);
         }
         .intro-hero-title {
             font-size: var(--fs-h2); font-weight: 800; letter-spacing: -0.01em;
@@ -3482,15 +3266,6 @@
 </head>
 <body>
     <div class="app-version" id="appVersion" aria-hidden="true"></div>
-    <!-- One filter, used by every lesson figure (renderVisual wraps its SVG content
-         in a <g> that points here): a small displacement that makes ruled lines
-         look drawn by hand without moving any label far enough to misread. -->
-    <svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false">
-        <filter id="sketchy" x="-5%" y="-5%" width="110%" height="110%">
-            <feTurbulence type="fractalNoise" baseFrequency="0.018" numOctaves="1" seed="7" result="noise"/>
-            <feDisplacementMap in="SourceGraphic" in2="noise" scale="1.6" xChannelSelector="R" yChannelSelector="G"/>
-        </filter>
-    </svg>
     <!-- The first thing in the tab order, and invisible until it has focus. The
          header carries the app name, the streak and XP counters and a sign-in
          button before the content starts, and on a lesson screen that is a run of
@@ -3530,7 +3305,6 @@
                     <button id="signInPromptBtn" class="button button-secondary button-sm" hidden>Sign in</button>
                 </div>
             </div>
-            <p class="subtitle" id="t_subtitle">Turn a PDF or your own notes into an interactive learning path.</p>
         </header>
 
         <!-- `<main>`, not a div: this is the app's one main landmark, and it is
@@ -3549,22 +3323,14 @@
                     Turn any PDF into a course you'll actually remember
                 </h2>
                 <p class="intro-hero-sub">
-                    Upload a chapter, a set of notes, or a scanned handout. You get a
-                    path of short lessons written from your own material, with quizzes
-                    and a review schedule that brings each idea back just before you'd
-                    forget it.
+                    Short lessons from your own material, and reviews just before you'd forget.
                 </p>
-                <!-- Deliberately one button. The demo banner directly below this
-                     hero already offers the 2-minute example, in more words and
-                     to signed-in learners too; a second "see an example" here
-                     just split the one decision this section exists to ask. -->
                 <div class="intro-hero-actions">
-                    <button type="button" class="button" id="heroPrimaryCta">Build my first course — free</button>
+                    <button type="button" class="button" id="heroPrimaryCta">Start free</button>
                 </div>
                 <p class="intro-trust">
                     <span>Free trial, no card</span>
-                    <span>Your files aren't sold or shared</span>
-                    <span>Delete everything yourself, any time</span>
+                    <span>Your files stay yours</span>
                 </p>
             </section>
 
@@ -3584,11 +3350,7 @@
                 <div class="library-empty screen-empty" id="libraryEmpty" hidden>
                     <div class="dot is-idle" id="libraryEmptyIcon" aria-hidden="true"></div>
                     <h3 class="screen-empty-title">No courses yet</h3>
-                    <p class="screen-empty-body">
-                        A course is built from your own material — a PDF, a chapter, a page of
-                        notes. The first one takes about a minute, and every lesson in it is
-                        written from the document you give it.
-                    </p>
+                    <p class="screen-empty-body">Upload a PDF or paste your notes.</p>
                     <div class="screen-empty-actions">
                         <button class="button" id="emptyNewCourseBtn">Create your first course</button>
                     </div>
@@ -3597,62 +3359,6 @@
 
             <!-- Source picker: two tabs, both reachable at any time -->
             <div id="sourcePicker" class="source-picker">
-                <!-- Zero-cost, no-upload preview: the actual lesson engine, running
-                     on a hand-written example, so a first-time visitor sees what a
-                     lesson feels like before spending a minute on an upload. -->
-                <button type="button" class="demo-lesson-banner" id="tryDemoLessonBtn">
-                    <span class="demo-lesson-banner-icon" id="demoLessonIcon" aria-hidden="true"></span>
-                    <span class="demo-lesson-banner-text">
-                        <strong>Not sure what a lesson looks like?</strong>
-                        <span>Try a 2-minute example — no upload, nothing saved.</span>
-                    </span>
-                    <span class="demo-lesson-banner-arrow" aria-hidden="true">→</span>
-                </button>
-
-                <div class="course-name-field">
-                    <label class="field-label" for="courseNameInput">Course name</label>
-                    <input type="text" id="courseNameInput" class="auth-input" maxlength="80"
-                           placeholder="e.g. Biology — Chapter 4" autocomplete="off" />
-                    <p class="field-hint">Optional. Leave it blank and one is written for you — you can rename it later.</p>
-                </div>
-
-                <!-- Read by every lesson prompt (learnerNote in app.js) and saved on
-                     the course as `learner`. Both optional: "Not sure" sends nothing. -->
-                <div class="learner-fields">
-                    <div>
-                        <label class="field-label" for="learnerLevel">Who is this for?</label>
-                        <select id="learnerLevel" class="auth-input">
-                            <option value="">Not sure</option>
-                            <option value="school">High school</option>
-                            <option value="university">University or college</option>
-                            <option value="professional">A professional exam or work</option>
-                            <option value="self">Myself, out of interest</option>
-                        </select>
-                    </div>
-                    <div>
-                        <label class="field-label" for="learnerExam">How will you be tested?</label>
-                        <select id="learnerExam" class="auth-input">
-                            <option value="">Not sure</option>
-                            <option value="choice">Multiple choice</option>
-                            <option value="open">Written answers</option>
-                            <option value="problems">Problems to solve</option>
-                            <option value="none">I won't be tested</option>
-                        </select>
-                    </div>
-                    <p class="field-hint">Lessons are pitched to this, and their questions are written the way your exam asks them.</p>
-                </div>
-
-                <!-- Off by default: most uploads are a chapter to be taught, not a
-                     worksheet to be worked through problem by problem. See
-                     assessWorksheetMaterial and buildWorksheetPlanPrompt in app.js. -->
-                <button type="button" class="switch-row" id="worksheetModeToggle" role="switch" aria-checked="false">
-                    <span class="switch-row-text">
-                        <strong>This is a worksheet</strong>
-                        <span>Teach every exercise in order — nothing merged, nothing skipped.</span>
-                    </span>
-                    <span class="switch-track" aria-hidden="true"><span class="switch-knob"></span></span>
-                </button>
-
                 <div class="source-tabs" role="tablist" aria-label="Where the material comes from">
                     <button type="button" class="source-tab active" id="tabFile" role="tab"
                             aria-selected="true" aria-controls="uploadPanel">Upload a file</button>
@@ -3665,18 +3371,67 @@
                          announced as something you can activate. -->
                     <button type="button" id="uploadSection" class="upload-section">
                         <span class="upload-icon" id="uploadIcon" aria-hidden="true"></span>
-                        <span class="upload-text">Drop a PDF here, or click to browse</span>
-                        <span class="upload-hint">PDF or TXT, up to about 50 pages. Scanned and photographed pages work too.</span>
+                        <span class="upload-text">Choose a file</span>
+                        <span class="upload-hint">PDF or TXT, scans too</span>
                     </button>
                     <input type="file" id="fileInput" accept=".pdf,.txt,.json">
                 </div>
 
                 <div id="textPasteSection" role="tabpanel" aria-labelledby="tabPaste" hidden>
-                    <label class="field-label" for="textInput">Study material</label>
-                    <textarea id="textInput" class="paste-area" placeholder="Paste your study material here…"></textarea>
-                    <p class="field-hint">Roughly a chapter's worth works best — enough for 10 to 20 concepts.</p>
-                    <button class="button button-block form-submit" id="submitTextBtn">Build learning path</button>
+                    <textarea id="textInput" class="paste-area" dir="auto" aria-label="Study material" placeholder="Paste about a chapter…"></textarea>
+                    <button class="button button-block form-submit" id="submitTextBtn">Build course</button>
                 </div>
+
+                <!-- All optional, all with a sensible default, so none of it stands
+                     between a learner and the upload box. `learner` (level, exam) is
+                     read by every lesson prompt: learnerNote in app.js. -->
+                <details class="course-options">
+                    <summary>Options</summary>
+                    <div class="course-options-body">
+                        <div>
+                            <label class="field-label" for="courseNameInput">Course name</label>
+                            <input type="text" id="courseNameInput" class="auth-input" maxlength="80" dir="auto"
+                                   placeholder="Chosen for you" autocomplete="off" />
+                        </div>
+                        <div class="learner-fields">
+                            <div>
+                                <label class="field-label" for="learnerLevel">Level</label>
+                                <select id="learnerLevel" class="auth-input">
+                                    <option value="">Any</option>
+                                    <option value="school">High school</option>
+                                    <option value="university">University or college</option>
+                                    <option value="professional">Professional</option>
+                                    <option value="self">Personal interest</option>
+                                </select>
+                            </div>
+                            <div>
+                                <label class="field-label" for="learnerExam">Exam type</label>
+                                <select id="learnerExam" class="auth-input">
+                                    <option value="">Any</option>
+                                    <option value="choice">Multiple choice</option>
+                                    <option value="open">Written answers</option>
+                                    <option value="problems">Problems to solve</option>
+                                    <option value="none">No exam</option>
+                                </select>
+                            </div>
+                        </div>
+                        <!-- Off by default: most uploads are a chapter to be taught, not
+                             a worksheet. See assessWorksheetMaterial in app.js. -->
+                        <button type="button" class="switch-row" id="worksheetModeToggle" role="switch" aria-checked="false">
+                            <span class="switch-row-text">
+                                <strong>Worksheet</strong>
+                                <span>One lesson per exercise</span>
+                            </span>
+                            <span class="switch-track" aria-hidden="true"><span class="switch-knob"></span></span>
+                        </button>
+                    </div>
+                </details>
+
+                <!-- The real lesson engine on a hand-written example: no upload, no cost. -->
+                <button type="button" class="demo-lesson-banner" id="tryDemoLessonBtn">
+                    <span class="demo-lesson-banner-icon" id="demoLessonIcon" aria-hidden="true"></span>
+                    See an example lesson
+                </button>
 
                 <button class="button button-secondary button-block" id="backToLibraryBtn"
                         hidden>Back to my courses</button>
@@ -3865,7 +3620,7 @@
              .container's flex column it takes its own row above the nav, so
              nothing can end up hidden behind it. -->
         <div class="sticky-cta" id="stickyCta" hidden>
-            <button type="button" class="button" id="stickyCtaBtn">Build my first course — free</button>
+            <button type="button" class="button" id="stickyCtaBtn">Start free</button>
             <span class="sticky-cta-note">Free trial, no card needed</span>
         </div>
 
@@ -3892,16 +3647,14 @@
     <!-- Lesson preview: shown when tapping a node, before entering -->
     <div id="previewOverlay" class="preview-overlay" aria-hidden="true">
         <div class="preview-card" id="previewCard" role="dialog" aria-modal="true" aria-labelledby="previewTitle">
-            <div class="preview-num" id="previewNum"></div>
             <h3 class="preview-title" id="previewTitle"></h3>
             <p class="preview-desc" id="previewDesc"></p>
-            <div class="preview-why" id="previewWhy"></div>
             <div class="preview-chips" id="previewChips"></div>
             <div class="preview-actions">
                 <!-- Both labels are rewritten in openPreview() for the lesson's
                      actual state; these are the fallbacks so the buttons are never
                      nameless. -->
-                <button class="button" id="previewStart">Start lesson</button>
+                <button class="button" id="previewStart">Start</button>
                 <button class="button button-secondary" id="previewSheet" hidden>Practice on paper</button>
                 <button class="button button-secondary" id="previewCancel">Cancel</button>
             </div>
@@ -3911,25 +3664,11 @@
     <!-- Loading overlay: works regardless of which screen is showing -->
     <div id="loadingOverlay" class="loading-overlay" aria-hidden="true">
         <div class="loading-card" role="status" aria-live="polite">
-            <!-- The dot, not a spinner. The comment on .dot names "a course
-                 being written" as one of the three moments it exists for, and
-                 this overlay *is* that moment — the single longest thing the
-                 app ever asks anyone to sit through, minutes of it on the
-                 bigger plans. It was showing a generic grey spinner instead,
-                 so the one place the character had the most time on screen was
-                 the one place it never appeared. -->
             <div class="dot is-thinking" id="loadingDot" aria-hidden="true"></div>
             <div id="loadingText"></div>
-            <!-- What the model is writing at this moment, read off the stream.
-                 On the tiers that run the larger models a lesson is minutes of
-                 generation, and "Preparing lesson…" for all of it says nothing
-                 about whether it is nearly done or barely started. -->
-            <div id="loadingDetail" class="loading-detail" hidden></div>
+            <!-- Drawn only when something real can be counted: pages read, or
+                 concepts and lesson parts that have already arrived. -->
             <div id="loadingBar" class="loading-bar" hidden><span id="loadingBarFill"></span></div>
-            <!-- Named stages, filled in only for work that has more than one.
-                 A build takes half a minute; a spinner for that long is
-                 indistinguishable from a hung tab. -->
-            <ol id="loadingStages" class="loading-stages" hidden></ol>
         </div>
     </div>
 
@@ -3946,7 +3685,7 @@
                     <path d="M6 6l12 12M18 6L6 18"/>
                 </svg>
             </button>
-            <div class="lesson-step-bar" id="lessonStepBar"></div>
+            <div class="lesson-bar" role="progressbar" aria-label="Lesson progress" aria-valuemin="0" aria-valuemax="100"><span id="lessonBarFill"></span></div>
             <button type="button" class="icon-button" id="askBtn" aria-label="Ask a question about this lesson" aria-expanded="false" aria-controls="askPanel">
                 <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor"
                      stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -3955,22 +3694,11 @@
                 </svg>
             </button>
         </header>
-        <!-- Where this lesson lives, since the lesson screen replaces every other
-             piece of chrome — bottom nav included — and without this the only way
-             to tell "which course am I in" is to guess from the content. The first
-             crumb is also the way back: same destination the X button already goes
-             to, offered a second, more legible way. -->
-        <div class="lesson-breadcrumb" id="lessonBreadcrumb" hidden></div>
-        <div class="topbar-title-row">
-            <div class="topbar-title" id="lessonTitle"></div>
-            <div class="topbar-xp" id="lessonXpBadge"></div>
-        </div>
+        <h2 class="visually-hidden" id="lessonTitle"></h2>
 
         <div class="lesson-scroll" id="lessonScroll">
             <div class="lesson-scroll-inner">
-                <div class="lesson-meta" id="lessonMeta"></div>
                 <div id="lessonExplanation"></div>
-                <div class="lesson-scroll-pad"></div>
             </div>
         </div>
 
@@ -3983,10 +3711,8 @@
                          stroke-width="2.5" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>
                 </button>
             </div>
-            <p class="ask-note">Answers come from your document. On a question you haven't answered yet, you'll get a nudge, not the answer.</p>
             <div class="ask-log" id="askLog" aria-live="polite"></div>
-            <label class="field-label" for="askInput">Your question</label>
-            <textarea class="text-input ask-input" id="askInput" placeholder="What didn't make sense?"></textarea>
+            <textarea class="text-input ask-input" id="askInput" dir="auto" aria-label="Your question" placeholder="What didn't make sense?"></textarea>
             <button type="button" class="button button-block" id="askSend">Ask</button>
         </div>
 
@@ -4027,7 +3753,7 @@
         <div class="modal-content" role="dialog" aria-modal="true" aria-labelledby="authTitle">
             <button type="button" class="modal-close" id="authCloseBtn" aria-label="Close"></button>
             <h2 class="modal-title" id="authTitle">Welcome back</h2>
-            <p class="modal-subtitle" id="authSubtitle">Your courses, progress and review schedule live on your account.</p>
+            <p class="modal-subtitle" id="authSubtitle">Your courses, on every device.</p>
             <!-- A mode switch, not tabs: there are no panels to switch between, so
                  aria-pressed describes it honestly where role="tab" did not. -->
             <div class="source-tabs" role="group" aria-label="Sign in or sign up">
@@ -4043,7 +3769,7 @@
                 </svg>
                 <span>Continue with Google</span>
             </button>
-            <div class="auth-divider"><span>or continue with email</span></div>
+            <div class="auth-divider"><span>or</span></div>
             <div class="auth-field">
                 <label class="field-label" for="authEmail">Email</label>
                 <input type="email" id="authEmail" class="auth-input" placeholder="you@example.com"
@@ -4062,9 +3788,6 @@
             </div>
             <div class="error-message" id="authError" role="alert" aria-live="assertive" hidden></div>
             <button class="button button-block form-submit" id="authSubmitBtn">Sign in</button>
-            <p class="field-hint auth-note">
-                Every new account starts on a 3-day free trial. No card, nothing to cancel.
-            </p>
             <p class="field-hint auth-note">
                 By continuing you agree to the <a href="terms.html" target="_blank" rel="noopener">Terms</a>
                 and <a href="privacy.html" target="_blank" rel="noopener">Privacy Policy</a>.
@@ -4099,7 +3822,7 @@
         <button type="button" id="bootFailureReload">Reload</button>
     </div>
 
-    <script src="app.js?v=b9687af12e"></script>
+    <script src="app.js?v=3a1c866270"></script>
     <script>
         // app.js sets window.__appBooted on its last line. If it isn't set by the
         // time the page settles, something stopped the script partway through.

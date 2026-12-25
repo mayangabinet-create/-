@@ -26,6 +26,11 @@ const src = fs.readFileSync(process.argv[2] || path.join(__dirname, '..', 'app.j
 
 // Grab a top-level `function name(...) {...}` or `const NAME = ...;` by matching braces.
 function grab(decl) {
+  // Its body compares against bare brackets, so it is cut at its closing line.
+  if (decl === 'function extractJSON') {
+    const at = src.indexOf(decl), end = '\n        }\n';
+    return src.slice(at, src.indexOf(end, at) + end.length);
+  }
   const idx = src.indexOf(decl);
   if (idx < 0) throw new Error('not found: ' + decl);
 
@@ -68,7 +73,8 @@ const names = [
   'const prefetching =', 'function monthlyLessonsLeft', 'function prefetchLesson',
   'function fileLesson', 'function shuffle', 'function reshuffleOptions',
   'function interleavedCount', 'function buildLessonSteps',
-  'function openingLesson', 'function openingIsWorthShowing',
+  'function openingLesson', 'const OPENING_PARTS', 'function openingMark', 'function streamedOpening',
+  'function extractJSON', 'function openingIsWorthShowing',
   'function pickWarmUp', 'function nudgeReviewSooner',
 ];
 
@@ -107,7 +113,7 @@ module.exports = {
   monthlyLessonsLeft, prefetchLesson, prefetching,
   reshuffleOptions, pickWarmUp, nudgeReviewSooner,
   setSource: t => { activeSourceText = t; },
-  interleavedCount, buildLessonSteps, openingLesson, openingIsWorthShowing,
+  interleavedCount, buildLessonSteps, openingLesson, openingMark, streamedOpening, openingIsWorthShowing,
   read: () => lastProgress,
   generated: () => generated,
   saves: () => saved,
@@ -205,7 +211,7 @@ console.log('\n== the course plan, as it arrives ==');
   P.reset({ entitlement: { planKey: 'max' } });
   P.pathProgress('{"courseName":"x","concepts":[');
   ok('nothing found yet is not a count of zero',
-     P.read().detail === 'Reading the whole document');
+     P.read().detail === 'Reading your material');
 
   P.pathProgress('{"concepts":[{"id":1,"name":"A"},{"id":2,"name":"B"}');
   ok('two concepts are two concepts', P.read().detail === 'Found 2 concepts');
@@ -506,25 +512,52 @@ console.log('\n== a course switched away from mid-flight ==');
       }
       ok('the opening is always an exact prefix of the finished lesson', prefixHolds, counterExample);
 
-      // The cards are the specific thing that must not appear early, however
-      // many of them have already streamed in.
+      // Past the first card a question may be spliced in, so that is where it stops.
       const withCards = P.openingLesson(lesson(5, 5, { prediction: { question: 'p' } }));
-      ok('cards are held back even once they have arrived', withCards.cards.length === 0);
-      ok('and so is the quiz that would be spliced around them', withCards.quiz.length === 0);
-      ok('the opening carries only what comes before the cards',
-         shape(P.buildLessonSteps(withCards)) === 'hook prediction');
+      ok('the opening stops at the first card, however many have arrived', withCards.cards.length === 1);
+      ok('and shows no question before the quiz has been checked', withCards.quiz.length === 0);
+      ok('in the order the lesson has them',
+         shape(P.buildLessonSteps(withCards)) === 'hook prediction card0');
+      ok('a quotation not yet looked up in the document is held back',
+         P.openingLesson({ hook: { text: 'h' }, cards: [{ idea: 'a', source: 'made up' }] }).cards[0].source === null);
 
-      // Opening on a hook alone means one screen and a Continue, which lands
-      // the learner on the waiting step at once — worse than having waited.
-      ok('a hook on its own is not worth opening early',
-         !P.openingIsWorthShowing({ hook: { text: 'h' } }));
-      ok('nor is a lesson with no hook yet',
+      ok('a hook is enough to open on', P.openingIsWorthShowing({ hook: { text: 'h' } }));
+      ok('a lesson with no hook yet is not',
          !P.openingIsWorthShowing({ prediction: { question: 'p' } }));
-      ok('a hook and a prediction is enough',
-         P.openingIsWorthShowing({ hook: { text: 'h' }, prediction: { question: 'p' } }));
-      ok('a hook and an explore step is enough',
-         P.openingIsWorthShowing({ hook: { text: 'h' }, explore: { insight: 'e' } }));
       ok('nothing at all is not', !P.openingIsWorthShowing(null) && !P.openingIsWorthShowing({}));
+
+      // The same lesson, read one character at a time the way a stream brings it.
+      const whole = JSON.stringify({
+        hook: { text: 'Why "cards": matter', visual: { type: 'flow', steps: ['a', 'b'] } },
+        prediction: { question: 'p', options: ['1', '2'] },
+        explore: { instruction: 'drag', insight: 'e' },
+        cards: [{ idea: 'one', text: 'first' }, { idea: 'two', text: 'second' }],
+        workedExample: { problem: 'w' }, quiz: [{ text: 'q' }],
+      }, null, 1);
+      const final = P.buildLessonSteps(JSON.parse(whole));
+      const seen = [];
+      let honest = true, marks = 0, mark = '';
+      for (let i = 1; i <= whole.length; i++) {
+        const text = whole.slice(0, i);
+        const m = P.openingMark(text);
+        if (m !== mark) { marks++; mark = m; }
+        const opening = P.streamedOpening(text);
+        if (!opening) continue;
+        const now = P.buildLessonSteps(opening);
+        const view = shape(now);
+        if (view !== seen[seen.length - 1]) seen.push(view);
+        // Every part shown is the finished part, never half of one.
+        const parts = JSON.parse(whole);
+        for (const k of ['hook', 'prediction', 'explore'])
+          if (opening[k] && JSON.stringify(opening[k]) !== JSON.stringify(parts[k])) honest = false;
+        if (opening.cards[0] && opening.cards[0].text !== 'first') honest = false;
+        if (view !== shape(final.slice(0, now.length))) honest = false;
+      }
+      ok('a streaming lesson grows part by part',
+         seen.join(' | ') === 'hook | hook prediction | hook prediction explore | hook prediction explore card0',
+         seen.join(' | '));
+      ok('and never shows half a part', honest);
+      ok('it is parsed once per part, not once per chunk', marks <= 8, String(marks));
     }
 
     console.log(`\n${pass} passed, ${fail} failed\n`);

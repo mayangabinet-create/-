@@ -864,9 +864,30 @@
             return canvas;
         }
 
-        // Read a scan. One worker for the whole document — starting it costs the
-        // core download and the language model, and paying that per page would
-        // make a ten-page chapter take minutes.
+        // Run `work` over pages 1..count, a few at a time, results in page order.
+        async function eachPage(count, workers, work, onProgress) {
+            const results = new Array(count);
+            let next = 0, done = 0;
+            await Promise.all(workers.map(async worker => {
+                while (next < count) {
+                    const i = next++;
+                    results[i] = await work(i + 1, worker);
+                    if (onProgress) onProgress(++done, count);
+                }
+            }));
+            return results;
+        }
+
+        // How many scanned pages to read at once. Each reader holds a WASM core,
+        // two language models and a page image, so a small phone gets one.
+        function ocrWorkerCount(pages) {
+            const cores = navigator.hardwareConcurrency || 2;
+            const roomy = (navigator.deviceMemory || 4) >= 4;
+            return Math.max(1, Math.min(3, pages, roomy ? Math.floor(cores / 2) : 1));
+        }
+
+        // Read a scan. Starting a reader costs the core download and the language
+        // models, so each one is kept for the whole document.
         async function ocrPdfPages(pdf, pageCount, onProgress) {
             await loadTesseract();
             if (!window.Tesseract) throw new Error('OCR_UNAVAILABLE');
@@ -876,31 +897,35 @@
             // straight from another origin, whatever the CSP says, and the CDN is
             // always another origin. The page's CSP names `blob:` in worker-src
             // for this (and for pdf.js, which wraps its own worker the same way).
-            const worker = await Tesseract.createWorker(OCR_LANGS, 1, {
+            const start = () => Tesseract.createWorker(OCR_LANGS, 1, {
                 workerPath: TESSERACT_BASE + 'worker.min.js',
                 corePath: TESSERACT_CORE_BASE,
                 langPath: TESSERACT_LANG_BASE,
                 workerBlobURL: true,
             });
+            // The first one alone, so the others find the models already cached.
+            const workers = [await start()];
 
             try {
-                const pages = [];
-                for (let i = 1; i <= limit; i++) {
-                    if (onProgress) onProgress(i, limit);
+                const extra = await Promise.allSettled(
+                    Array.from({ length: ocrWorkerCount(limit) - 1 }, start));
+                extra.forEach(r => { if (r.status === 'fulfilled') workers.push(r.value); });
+
+                const pages = await eachPage(limit, workers, async (i, worker) => {
                     const page = await pdf.getPage(i);
                     const canvas = await renderPageForOcr(page);
                     const { data } = await worker.recognize(canvas, {}, { blocks: true });
-                    pages.push(ocrLinesToLines(data?.blocks));
                     // Both of these hold megabytes per page. A canvas is only
                     // collected once its backing store is released, and zeroing
                     // the dimensions is what releases it.
                     canvas.width = 0;
                     canvas.height = 0;
                     page.cleanup();
-                }
+                    return ocrLinesToLines(data?.blocks);
+                }, onProgress);
                 return pagesToText(pages);
             } finally {
-                await worker.terminate();
+                await Promise.allSettled(workers.map(w => w.terminate()));
             }
         }
 
@@ -1010,23 +1035,24 @@ TASK:
 4. Exercises, questions and an answer key in the material are practice for the
    concepts, not concepts: take every concept from what the material explains,
    and never make one concept per exercise.
-5. For each concept give:
+5. Each concept is ONE five-minute lesson. Merge ideas that only make sense
+   together, split one that holds two rules, and leave out front matter,
+   history and trivia no exam or task would ask for.
+6. For each concept give:
    - name (1-4 words)
-   - description (one sentence)
+   - description (one sentence, under 15 words: what the learner will be able to do)
    - difficulty (1-5)
-   - why it matters
+   - why it matters (under 10 words)
 ${PLAN_DOMAIN_KIND_RULE}
 
 ${planSchemaAndLanguage(`{
-      "id": 1,
       "name": "Concept name",
       "description": "One-sentence description",
       "difficulty": 2,
       "domain": "other",
       "kind": "definition",
       "section": "The [OUTLINE] heading this concept comes from, copied exactly, or \\"\\" if it spans the whole document",
-      "importance": "Why this matters",
-      "examples": ["Example 1", "Example 2"]
+      "importance": "Why this matters"
     }`)}`;
         }
 
@@ -1070,15 +1096,13 @@ TASK:
 ${PLAN_DOMAIN_KIND_RULE}
 
 ${planSchemaAndLanguage(`{
-      "id": 1,
       "name": "Exercise 3 — solving for x",
       "description": "The exercise itself, copied in full from the material",
       "difficulty": 2,
       "domain": "math",
       "kind": "quantity",
       "section": "The [OUTLINE] heading this exercise comes from, copied exactly, or \\"\\" if there is none",
-      "importance": "What solving it practises",
-      "examples": []
+      "importance": "What solving it practises"
     }`)}`;
         }
 
@@ -1227,7 +1251,7 @@ ${planSchemaAndLanguage(`{
         // it sits. Done once, on whatever lands in the lesson screen (a
         // MutationObserver), rather than in each of the dozens of places that
         // write text there. SVG text is left alone (it has no <bdi>), and so is
-        // the board, which already gives each line its own direction.
+        // the worked solution, which already gives each line its own direction.
         //
         // A run is a stretch of Latin letters, digits, brackets, operators and
         // spaces that holds a bracket or an operator; a bare number or a lone
@@ -1244,7 +1268,7 @@ ${planSchemaAndLanguage(`{
             return runs;
         }
 
-        const FORMULA_SKIP = 'svg, bdi, .board, script, style, textarea, input';
+        const FORMULA_SKIP = 'svg, bdi, .solution, script, style, textarea, input';
 
         function isolateFormulas(root) {
             if (!root || !isRTL()) return;
@@ -1428,15 +1452,15 @@ ${planSchemaAndLanguage(`{
         // cached, in front of it.
         function lessonPrinciplesAndVisuals() {
             return `Principles:
-- Each card = ONE idea in 1-2 sentences, under 30 words. Cut every word
-  that does not teach.
+- Each card = ONE idea: a short heading, a figure, and ONE sentence under 20
+  words. The figure teaches; the sentence says what to see in it.
 - Pitch it to the learner described below; if nobody is described, to a
   serious adult new to this topic. Write like a good tutor talking to an
   adult: direct and exact. No exclamation marks, no praise, no "let's dive
   in", no cartoon analogies.
 - SHOW, don't only tell. If an idea has a shape, a quantity, a sequence or a
-  comparison in it, draw it; a rule or a calculation goes on the board as an
-  "equation". Never describe in prose a figure the app could draw.
+  comparison in it, draw it; a rule or a calculation is worked step by step as
+  an "equation". Never describe in prose a figure the app could draw.
 - Distractors must be mistakes a real learner would make.
 - Vary where the correct answer sits.
 - Explanations must match the arithmetic shown, not a rule that merely
@@ -1448,8 +1472,8 @@ ${planSchemaAndLanguage(`{
 - A hook is a puzzle, a surprise or a situation the learner cares about — not
   the lesson's own question stated plainly.
 
-VISUALS — attach one to the hook, a card, worked example, summary or question
-in its "visual" field; omit it where a diagram adds nothing. Never invent a type not on
+VISUALS — one on every card, and on the hook, worked example, summary or a
+question where it helps, in the "visual" field. Never invent a type not on
 this list — it is discarded.
 
 ${visualCatalogue()}
@@ -1538,22 +1562,20 @@ ${standalone ? `${lessonQuestionTypes()}
 ` : ''}Return valid JSON only (no markdown, no surrounding prose):
 
 {
-  "title": "${concept.name}",
-  "estimatedMinutes": 6,
-  "hook": { "text": "Why this matters, in ONE sentence: where it is used, tested or needed.", "visual": "An equation showing it at the board, or null" },
+  "hook": { "text": "Why this matters, in ONE sentence: where it is used, tested or needed.", "visual": "The figure that shows it at a glance, or null" },
   "prediction": { "question": "A real question, asked before it is taught, that can be reasoned out. Not graded.", "options": ["A","B","C"] },
   "explore": {
     "instruction": "What to DO — drag it, tap it, uncover it",
     "visual": { "…": "a touchable spec: slider, reveal, or a figure with parts" },
     "insight": "One sentence they should notice, true wherever they leave it."
   },
-  "cards": [ { "idea": "Heading", "text": "1-2 sentences, ONE idea", "analogy": "Only if it truly clarifies, else null", "source": "Words copied exactly from the SOURCE MATERIAL that back this card, or null", "visual": null } ],
+  "cards": [ { "idea": "Heading", "text": "ONE sentence", "visual": { "…": "the figure that shows this idea" }, "source": "Up to 12 words copied exactly from the SOURCE MATERIAL that back this card, or null" } ],
   "workedExample": {
     "problem": "A concrete problem", "answer": "The final answer", "visual": null,
-    "steps": [ { "action": "Next line of working on the board", "why": "Why, briefly" } ]
+    "steps": [ { "action": "Next line of working", "why": "Why, briefly" } ]
   },
   "practice": {
-    "problem": "A similar one they solve on paper", "hint": "Revealed on request",
+    "problem": "A similar one for them to solve", "hint": "Revealed on request",
     "solution": ["Full working, one short line each"],
     "options": ["A","B","C","D"], "correct": 0,
     "feedback": { "correct": "Why this is right", "incorrect": "The common mistake, and why" }
@@ -1565,13 +1587,14 @@ ${standalone ? `${lessonQuestionTypes()}
   "challenge": { "type":"choice", "text":"One larger problem combining several ideas",
     "options":["A","B","C","D"], "correct":0, "explanation":"The full solution" },
   "summary": { "mainIdea": "The central idea in one sentence", "keyFacts": ["1","2","3"],
-    "commonMistake": "The most common mistake", "realWorld": "Where it shows up", "visual": null },
+    "commonMistake": "The most common mistake", "visual": null },
   "memoryCheck": { "prompt": "An exam-style open question: explain, apply or compare, in their own words." }
 }
 
-Quantities: 2-4 cards. 3-4 steps in workedExample. 4-5 quiz questions.
-A visual goes where it shows what prose cannot — a lesson with none beats one
-with a decorative figure. Choose each question's type for what it tests, not
+Quantities: 2-3 cards. 3-4 steps in workedExample. 4 quiz questions.
+Every card carries a visual, and no two cards the same type: a reader who only
+looks at the figures should still get the idea. Leave one out only where any
+figure would mislead. Choose each question's type for what it tests, not
 for variety; wherever the material is quantitative, make the learner work it
 out (numeric), since four options turn a calculation into a guess.
 "correct" is a 0-based index.
@@ -1634,8 +1657,8 @@ ${languageRule()}`;
         // so a failure goes to the console instead of onto a screen showing
         // something else entirely.
         //
-        // `onPartial` is called at most once, the moment enough of the lesson
-        // has streamed in to open it on its first steps (see `openingLesson`).
+        // `onPartial` is called each time another part of the opening has
+        // finished streaming in (see `streamedOpening`).
         // A prefetch that nobody has asked to watch yet passes it too now
         // (see `prefetchLesson`'s own `onPartial`, gated on `watchingIndex`) —
         // it just stays a no-op until someone actually taps that lesson.
@@ -1663,21 +1686,18 @@ ${languageRule()}`;
                 ? [lessonToolkitGlobal() + '\n\n', courseContext() + '\n\n', (lessonDomainToolkit(domain) || 'No domain-specific templates. Use the general toolkit.') + '\n\n', prompt]
                 : [courseContext(), prompt];
 
-            // Watch the stream for the moment the opening is complete enough to
-            // put on screen. `extractJSON` already closes off a truncated
-            // object, so a half-written lesson parses into whatever finished
-            // arriving — which for the opening fields is all this needs.
-            // Parsing every chunk would be wasteful on a 6,000-token answer, so
-            // it only starts looking once the field *after* the opening has
-            // begun, which is the marker that the opening itself is done.
-            let firedPartial = false;
+            // The opening goes on screen as soon as its first part has streamed
+            // in, and grows as each later part finishes. The lesson is parsed
+            // only when a new part starts, not on every chunk.
+            let seen = '';
             const watchForOpening = onPartial ? (text) => {
-                if (firedPartial || !text.includes('"cards"')) return;
-                const draft = extractJSON(text);
-                if (!draft || !openingIsWorthShowing(draft)) return;
-                firedPartial = true;
+                const mark = openingMark(text);
+                if (mark === seen) return;
+                seen = mark;
+                const opening = streamedOpening(text);
+                if (!openingIsWorthShowing(opening)) return;
                 try {
-                    onPartial(normaliseLesson(openingLesson(draft), concept));
+                    onPartial(normaliseLesson(opening, concept));
                 } catch (err) {
                     // An opening that will not render is not worth losing the
                     // lesson over — the full one is still on its way.
@@ -2016,7 +2036,6 @@ ${String(excerpt || '').slice(0, VERIFY_EXCERPT_CHARS)}
             const clampIdx = (i, len) => (Number.isInteger(i) && i >= 0 && i < len) ? i : 0;
 
             l.title = l.title || concept.name;
-            l.estimatedMinutes = l.estimatedMinutes || 6;
             l.hook = l.hook?.text ? { ...l.hook, visual: validVisual(l.hook.visual) } : null;
             l.prediction = (l.prediction?.question && arr(l.prediction.options).length) ? l.prediction : null;
             // An explore step with no figure to touch is a card with extra
@@ -2030,7 +2049,7 @@ ${String(excerpt || '').slice(0, VERIFY_EXCERPT_CHARS)}
             l.workedExample = (l.workedExample?.problem && arr(l.workedExample.steps).length) ? l.workedExample : null;
             if (l.workedExample) {
                 l.workedExample.visual = validVisual(l.workedExample.visual);
-                // The board writes `action` and notes `why`; a step with
+                // The solution shows `action` and notes `why`; a step with
                 // neither has nothing to write.
                 l.workedExample.steps = arr(l.workedExample.steps)
                     .filter(st => st && (st.action || st.why))
@@ -2040,7 +2059,7 @@ ${String(excerpt || '').slice(0, VERIFY_EXCERPT_CHARS)}
             if (l.practice && arr(l.practice.options).length) {
                 l.practice.correct = clampIdx(l.practice.correct, l.practice.options.length);
                 l.practice.feedback = l.practice.feedback || { correct: '', incorrect: '' };
-                // The working the board writes out, line by line. Optional: a
+                // The working, written out, line by line. Optional: a
                 // lesson written before it existed shows its hint instead.
                 l.practice.solution = arr(l.practice.solution)
                     .map(line => typeof line === 'string' ? line : (line?.line || line?.action || ''))
@@ -2074,36 +2093,27 @@ ${String(excerpt || '').slice(0, VERIFY_EXCERPT_CHARS)}
             const overlay = document.getElementById('loadingOverlay');
             overlay.classList.remove('show');
             overlay.setAttribute('aria-hidden', 'true');
-            showStages(null);
             showProgress(null);
         }
 
         /**
-         * The streamed half of the wait, reported honestly.
+         * How far along the wait is, reported honestly: one line of text and a
+         * bar.
          *
          * `fraction` is only ever a count of things that have actually arrived
-         * over the number the format calls for — nine parts of a lesson, or
-         * the concepts a tier's course holds. It is not a timer and it is not
-         * an easing curve pretending to be one. Pass null to put both away.
+         * over the number expected: pages, lesson parts, concepts. It is not a
+         * timer. Pass null to put the bar away.
          */
         function showProgress(detail, fraction = null) {
-            const line = document.getElementById('loadingDetail');
             const bar = document.getElementById('loadingBar');
             const fill = document.getElementById('loadingBarFill');
-            if (!line || !bar || !fill) return;
-
-            if (detail === null) {
-                line.hidden = true; line.textContent = '';
-                bar.hidden = true; fill.style.width = '0';
-                return;
-            }
-            line.hidden = false;
-            line.textContent = detail;
-            if (fraction === null) { bar.hidden = true; return; }
-            bar.hidden = false;
+            if (!bar || !fill) return;
+            if (detail) document.getElementById('loadingText').textContent = detail;
+            bar.hidden = fraction === null;
             // Never 100%: the last chunk is still in flight, and a full bar
             // over a screen that has not changed yet reads as stuck.
-            fill.style.width = `${Math.round(Math.min(0.97, Math.max(0.02, fraction)) * 100)}%`;
+            fill.style.width = fraction === null ? '0'
+                : `${Math.round(Math.min(0.97, Math.max(0.02, fraction)) * 100)}%`;
         }
 
         /**
@@ -2142,42 +2152,8 @@ ${String(excerpt || '').slice(0, VERIFY_EXCERPT_CHARS)}
         function pathProgress(text) {
             const found = (text.match(/"name"\s*:/g) || []).length;
             const target = planLessonCount();
-            if (!found) return showProgress('Reading the whole document', 0.02);
+            if (!found) return showProgress('Reading your material', 0.02);
             showProgress(found === 1 ? 'Found 1 concept' : `Found ${found} concepts`, found / target);
-        }
-
-        // Building a course is four distinct pieces of work and the better part
-        // of a minute. One line of text for all of it answers "is it stuck?"
-        // with a shrug, so the stages are named and ticked off as they finish.
-        //
-        // No percentage: the model call is the long one and it does not report
-        // progress, so any number here would be a number we made up. Which
-        // stage we are on is true, and it is enough.
-        const BUILD_STAGES = [
-            ['read',   'Reading your material'],
-            ['check',  'Checking it can be taught'],
-            ['plan',   'Finding the concepts'],
-            ['save',   'Building your path'],
-        ];
-
-        function showStages(stages, activeKey) {
-            const list = document.getElementById('loadingStages');
-            if (!list) return;
-            if (!stages) { list.hidden = true; list.innerHTML = ''; return; }
-
-            const at = stages.findIndex(([key]) => key === activeKey);
-            list.hidden = false;
-            list.innerHTML = stages.map(([key, label], i) => {
-                const state = i < at ? 'is-done' : (i === at ? 'is-now' : '');
-                const mark = i < at ? ICONS.check : '';
-                return `<li class="${state}"><span class="stage-mark" aria-hidden="true">${mark}</span>${esc(label)}</li>`;
-            }).join('');
-        }
-
-        // One call site's worth of sugar, so a stage change reads as one line.
-        function buildStage(key, message) {
-            showMessage(message);
-            showStages(BUILD_STAGES, key);
         }
 
         function prefersReducedMotion() {
@@ -2704,17 +2680,16 @@ ${String(excerpt || '').slice(0, VERIFY_EXCERPT_CHARS)}
         async function handleFileUpload(file) {
             // Name the file being read. "Reading PDF..." after picking the wrong one
             // from a list of near-identical names gives you nothing to check against.
-            buildStage('read', `Reading ${file.name}`);
+            showMessage('Reading your file…');
             let text, structure;
             let usedOcr = false, declinedOcr = false;
             const onProgress = (page, total) => {
                 // A long document takes tens of seconds to read. Without a
                 // moving count that is indistinguishable from a hung tab.
                 // A real count, because this one is genuinely known.
-                const verb = usedOcr ? 'Reading the scan of' : 'Reading';
                 // OCR is slow enough that page 1 of 3 is already worth showing;
                 // reading a text layer is not.
-                if (usedOcr || total > 8) buildStage('read', `${verb} ${file.name} — page ${page} of ${total}`);
+                if (usedOcr || total > 8) showProgress(`Page ${page} of ${total}`, page / total);
             };
             try {
                 ({ text, structure } = await readUpload(file, onProgress, async (pageCount, ocrPages) => {
@@ -2723,7 +2698,7 @@ ${String(excerpt || '').slice(0, VERIFY_EXCERPT_CHARS)}
                         { confirmText: 'Read it anyway', cancelText: 'Cancel' });
                     if (!ok) { declinedOcr = true; return false; }
                     usedOcr = true;
-                    buildStage('read', `Reading the scan of ${file.name}`);
+                    showMessage('Reading your scan…');
                     return true;
                 }));
             } catch (err) {
@@ -3149,7 +3124,7 @@ ${String(excerpt || '').slice(0, VERIFY_EXCERPT_CHARS)}
             // these two could happen in. Worksheet mode uses a lighter gate —
             // see assessWorksheetMaterial — since a page of terse exercises
             // fails every shape-of-prose check assessMaterial runs.
-            buildStage('check', 'Checking your material');
+            showMessage('Checking your material…');
 
             // "Worksheet" reads as any sheet for school, a study sheet
             // included, and on one of those worksheet mode makes a lesson of
@@ -3193,7 +3168,7 @@ ${String(excerpt || '').slice(0, VERIFY_EXCERPT_CHARS)}
                 return;
             }
 
-            buildStage('plan', worksheet ? 'Finding the exercises in your worksheet' : 'Finding the concepts in your material');
+            showMessage(worksheet ? 'Finding the exercises…' : 'Finding the key ideas…');
 
             // Read once, here, so lesson 1 — written while the plan is still
             // streaming — is pitched the same way as every lesson after it.
@@ -3277,7 +3252,7 @@ ${String(excerpt || '').slice(0, VERIFY_EXCERPT_CHARS)}
                 // Already on the path with lesson 1 in hand: saving is a
                 // background detail now, not something worth blocking the
                 // overlay back over what the learner is already reading.
-                if (!earlyStartFired) buildStage('save', 'Building your learning path');
+                if (!earlyStartFired) showMessage('Building your path…');
                 const id = await saveCourse(course, text, structure);
                 if (!id) {
                     if (movedOn()) return;
@@ -3672,12 +3647,7 @@ ${String(excerpt || '').slice(0, VERIFY_EXCERPT_CHARS)}
                 result: null,
             };
 
-            document.getElementById('lessonXpBadge').textContent = `${items.length} questions`;
-            document.getElementById('lessonMeta').innerHTML = practice
-                ? `<span class="meta-chip">${ICONS.refresh} Extra practice</span>`
-                : `<span class="meta-chip">${ICONS.refresh} Spaced repetition</span>`;
             applyContentDirection();
-            buildStepSegments(steps.length);
             openLessonScreen();
             renderStep();
         }
@@ -3827,11 +3797,11 @@ ${String(excerpt || '').slice(0, VERIFY_EXCERPT_CHARS)}
             if (!body) return;
 
             if (!currentUser) {
-                sub.textContent = 'Spaced repetition, once you have an account';
+                sub.textContent = '';
                 body.innerHTML = emptyState({
                     icon: ICONS.refresh,
-                    title: 'Reviews live in your account',
-                    body: 'Finished lessons come back on a schedule — a day later, then six, then further out each time you get them right. Sign in and your reviews follow you to any device.',
+                    title: 'Sign in to review',
+                    body: 'Finished lessons come back here just before you forget them.',
                     actionId: 'reviewSignIn', actionLabel: 'Sign in',
                 });
                 document.getElementById('reviewSignIn').onclick = () => showAuthModal('signin');
@@ -3841,11 +3811,11 @@ ${String(excerpt || '').slice(0, VERIFY_EXCERPT_CHARS)}
             const courses = dueOverview || [];
 
             if (!courses.length) {
-                sub.textContent = 'Nothing to review yet';
+                sub.textContent = '';
                 body.innerHTML = emptyState({
                     icon: ICONS.book,
                     title: 'Build a course first',
-                    body: 'Reviews are built from lessons you have finished, so there is nothing to schedule until you have a course. Upload a PDF or paste your notes and the first one takes about a minute.',
+                    body: 'Finished lessons come back here just before you forget them.',
                     actionId: 'reviewNewCourse', actionLabel: 'Create a course',
                 });
                 document.getElementById('reviewNewCourse').onclick = () => showNewCourse();
@@ -3856,11 +3826,11 @@ ${String(excerpt || '').slice(0, VERIFY_EXCERPT_CHARS)}
             const anyCompleted = courses.some(c => c.completedCount > 0);
 
             if (!anyCompleted) {
-                sub.textContent = 'Nothing scheduled yet';
+                sub.textContent = '';
                 body.innerHTML = emptyState({
                     icon: ICONS.star,
-                    title: 'Finish a lesson to start the clock',
-                    body: 'A lesson is scheduled for review the moment you complete it. Open a course, finish the first lesson, and it will be waiting here tomorrow.',
+                    title: 'Finish a lesson first',
+                    body: 'It will be waiting here tomorrow.',
                     actionId: 'reviewOpenCourses', actionLabel: 'Open my courses',
                 });
                 document.getElementById('reviewOpenCourses').onclick = () => showLibrary();
@@ -3872,10 +3842,7 @@ ${String(excerpt || '').slice(0, VERIFY_EXCERPT_CHARS)}
                 .filter(Boolean)
                 .sort((a, b) => a - b)[0];
 
-            sub.textContent = totalDue
-                ? `${totalDue} lesson${totalDue === 1 ? '' : 's'} ready across your courses`
-                : soonest ? `All caught up — next review ${relativeDay(soonest)}`
-                : 'All caught up';
+            sub.textContent = '';
 
             // Due courses first, then whatever is scheduled soonest.
             const ordered = [...courses].sort((a, b) =>
@@ -3883,13 +3850,10 @@ ${String(excerpt || '').slice(0, VERIFY_EXCERPT_CHARS)}
 
             body.innerHTML = `
                 <div class="review-summary ${totalDue ? 'is-due' : ''}">
-                    <div class="review-summary-num">${totalDue}</div>
+                    <div class="review-summary-num">${totalDue || ICONS.check}</div>
                     <div class="review-summary-text">
-                        <strong>${totalDue ? 'ready to review now' : 'due right now'}</strong>
-                        <span>${totalDue
-                            ? 'Reviews reuse questions you already generated, so they cost nothing.'
-                            : soonest ? `Your next review comes back ${relativeDay(soonest)}. You can still practise early below — it won't change the schedule.`
-                            : 'Finish a few more lessons and they will start coming back here.'}</span>
+                        <strong>${totalDue ? `lesson${totalDue === 1 ? '' : 's'} to review` : 'All caught up'}</strong>
+                        ${!totalDue && soonest ? `<span>Next one ${relativeDay(soonest)}</span>` : ''}
                     </div>
                 </div>
                 <div class="review-list">
@@ -3899,12 +3863,12 @@ ${String(excerpt || '').slice(0, VERIFY_EXCERPT_CHARS)}
                             ? `<span class="review-chip is-due">${c.due} due now</span>`
                             : c.nextDueAt
                                 ? `<span class="review-chip">${ICONS.clock} Next ${relativeDay(c.nextDueAt)}</span>`
-                                : `<span class="review-chip">No reviews scheduled</span>`;
+                                : '';
                         return `
                         <div class="review-course">
                             <div class="review-course-main">
                                 <div class="review-course-title">${esc(c.title)}</div>
-                                <div class="review-course-meta">${c.completedCount} of ${c.conceptCount} lessons finished ${status}</div>
+                                <div class="review-course-meta">${c.completedCount} of ${c.conceptCount} lessons ${status}</div>
                             </div>
                             <div class="review-course-actions">
                                 ${c.due ? `<button class="button" data-review="${escAttr(c.id)}">Review now</button>` : ''}
@@ -4081,21 +4045,18 @@ ${String(excerpt || '').slice(0, VERIFY_EXCERPT_CHARS)}
             if (hud) hud.hidden = !currentUser || (!streak && !xp);
         }
 
-        // Build the segmented step-progress pills once we know how many steps a
-        // lesson/review has. renderStep() then just toggles .filled/.current.
-        function buildStepSegments(total) {
-            const bar = document.getElementById('lessonStepBar');
-            if (!bar) return;
-            bar.innerHTML = Array.from({ length: total }, () => '<div class="step-segment"></div>').join('');
-        }
 
-        function updateStepSegments(step, total) {
-            const bar = document.getElementById('lessonStepBar');
-            if (!bar) return;
-            [...bar.children].forEach((seg, i) => {
-                seg.classList.toggle('filled', i < step);
-                seg.classList.toggle('current', i === step);
-            });
+        // How far through the lesson, as one bar that never moves backwards: a
+        // lesson still being written does not know its length yet, and a repair
+        // round adds steps at the end.
+        function updateLessonProgress() {
+            const fill = document.getElementById('lessonBarFill');
+            if (!fill || !lessonState) return;
+            const { steps, step, partialFor } = lessonState;
+            const total = partialFor != null ? Math.max(steps.length, 14) : steps.length;
+            lessonState.shown = Math.max(lessonState.shown || 0, Math.round(step / Math.max(1, total - 1) * 100));
+            fill.style.width = `${Math.max(4, lessonState.shown)}%`;
+            fill.parentElement.setAttribute('aria-valuenow', lessonState.shown);
         }
 
         // ============= Usage & cost tracking =============
@@ -4276,9 +4237,9 @@ ${String(excerpt || '').slice(0, VERIFY_EXCERPT_CHARS)}
             if (!btn || !valueEl) return;
             const describe = () => {
                 const pref = themePref();
-                valueEl.textContent = pref === 'light' ? 'Light — tap to switch to dark'
-                    : pref === 'dark' ? 'Dark — tap to match your device'
-                    : `Matches your device, currently ${effectiveTheme()} — tap for light`;
+                valueEl.textContent = pref === 'light' ? 'Light'
+                    : pref === 'dark' ? 'Dark'
+                    : 'Same as your device';
             };
             describe();
             btn.onclick = () => {
@@ -4306,7 +4267,7 @@ ${String(excerpt || '').slice(0, VERIFY_EXCERPT_CHARS)}
                 body.innerHTML = emptyState({
                     icon: ICONS.account,
                     title: "You're not signed in",
-                    body: 'An account is what holds your courses, your progress and your review schedule — and it syncs them to any device you open this on. New accounts get a free trial course straight away.',
+                    body: 'Your courses and progress, on every device. The first course is free.',
                     actionId: 'acctSignIn', actionLabel: 'Sign in',
                     secondary: { id: 'acctSignUp', label: 'Create an account' },
                 }) + appearanceSectionHTML();
@@ -4380,11 +4341,7 @@ ${String(excerpt || '').slice(0, VERIFY_EXCERPT_CHARS)}
                         <span class="plan-status ${planTone}">${field(esc(planLine), '6em')}</span>
                     </div>
                     <p class="account-card-note">
-                        ${loading ? field('', '85%') : `${limits.courses} course${limits.courses === 1 ? '' : 's'} a month —
-                        ${esc(limits.depth)}, up to ${limits.lessonsPerCourse} each.`}
-                    </p>
-                    <p class="account-card-note">
-                        ${loading ? '' : `${resets ? `Resets ${esc(resets)}. ` : ''}Replaying a lesson you already have is free, any time — it's already yours.`}
+                        ${loading ? field('', '85%') : `${limits.courses} course${limits.courses === 1 ? '' : 's'} a month, up to ${limits.lessonsPerCourse} lessons each${resets ? ` · resets ${esc(resets)}` : ''}`}
                     </p>
                     <button class="button button-secondary" id="acctPlans" ${loading ? 'disabled' : ''}>${loading ? field('', '5em') : (ent?.active ? 'Change plan' : 'See plans')}</button>
                     ${!loading && ent?.hasGrowToken ? `<button class="button button-secondary" id="acctBilling">${ent.cancelAtPeriodEnd ? 'Resume subscription' : 'Manage billing'}</button>` : ''}
@@ -4403,10 +4360,6 @@ ${String(excerpt || '').slice(0, VERIFY_EXCERPT_CHARS)}
 
                 <section class="account-card">
                     <div class="account-card-head"><h3>AI spend</h3></div>
-                    <p class="account-card-note">
-                        What your generations have cost so far. Included in your plan — shown because
-                        every lesson here is a real model call, not a canned one.
-                    </p>
                     <div class="account-stats">
                         <div class="astat"><div class="astat-val">${field(`$${totalCost().toFixed(4)}`)}</div><div class="astat-lbl">Total</div></div>
                         <div class="astat"><div class="astat-val">${field(usage.calls)}</div><div class="astat-lbl">Model calls</div></div>
@@ -4421,7 +4374,7 @@ ${String(excerpt || '').slice(0, VERIFY_EXCERPT_CHARS)}
                     <button class="account-row" id="acctIntro">
                         <span class="account-row-icon">${ICONS.star}</span>
                         <span class="account-row-text">
-                            <strong>What you're interested in</strong>
+                            <strong>Interests</strong>
                             <span>${esc(interestSummary())}</span>
                         </span>
                     </button>
@@ -4429,21 +4382,20 @@ ${String(excerpt || '').slice(0, VERIFY_EXCERPT_CHARS)}
                         <span class="account-row-icon">${ICONS.key}</span>
                         <span class="account-row-text">
                             <strong>Change password</strong>
-                            <span>We'll email a reset link to ${esc(email)}</span>
+                            <span>We'll email you a link</span>
                         </span>
                     </button>
                     <button class="account-row" id="acctSignOut">
                         <span class="account-row-icon">${ICONS.logout}</span>
                         <span class="account-row-text">
                             <strong>Sign out</strong>
-                            <span>Your courses stay on this account</span>
                         </span>
                     </button>
                     <button class="account-row is-danger" id="acctWipe">
                         <span class="account-row-icon">${ICONS.trash}</span>
                         <span class="account-row-text">
                             <strong>Delete all courses</strong>
-                            <span>Removes every course and all progress. Can't be undone.</span>
+                            <span>Can't be undone</span>
                         </span>
                     </button>
                     <button class="account-row is-danger" id="acctDeleteAccount">
@@ -4598,30 +4550,6 @@ ${String(excerpt || '').slice(0, VERIFY_EXCERPT_CHARS)}
             return null;
         }
 
-        // ============= Visual renderer =============
-        // The model never draws. It returns a structured spec — "a right triangle
-        // with these side labels", "these quantities compare like this", "this
-        // word breaks into these letters" — and the app draws it: deterministic,
-        // no image generation, no second API call, and a spec the app cannot draw
-        // is dropped rather than shown broken.
-        //
-        // Every type lives in one entry of VISUALS (defined below the renderers),
-        // which is the single source of truth for three things that used to be
-        // written out separately and drifted apart: what the model is told it may
-        // return (`use` + `spec`, which build the prompt catalogue), what survives
-        // validation (`check`), and what is drawn (`draw`). Adding a type is one
-        // entry, and the prompt updates itself.
-        // Every SVG a figure draws gets its content wrapped in a group that
-        // points at the page's #sketchy filter (index.html), so ruled lines
-        // waver slightly like a drawing. A <g filter> inside the SVG rather
-        // than a CSS filter on the element: that is the form every browser,
-        // Safari on a phone included, has rendered the same way for years.
-        // Figures that are HTML (tables, flows) have no <svg> and pass through.
-        function sketchSvg(html) {
-            return String(html)
-                .replace(/<svg\b[^>]*>/g, open => `${open}<g filter="url(#sketchy)">`)
-                .replace(/<\/svg>/g, '</g></svg>');
-        }
 
         function renderVisual(v, opts = {}) {
             if (!v || !v.type) return '';
@@ -4629,7 +4557,7 @@ ${String(excerpt || '').slice(0, VERIFY_EXCERPT_CHARS)}
             if (!def) return '';
             try {
                 const inner = drawSpec(v, opts);
-                return inner ? `<figure class="visual visual-${escAttr(v.type)}">${sketchSvg(inner)}</figure>` : '';
+                return inner ? `<figure class="visual visual-${escAttr(v.type)}">${inner}</figure>` : '';
             } catch (err) {
                 console.warn('Visual render failed:', v.type, err);
                 return '';   // a broken diagram must never break the lesson
@@ -4824,7 +4752,7 @@ ${String(excerpt || '').slice(0, VERIFY_EXCERPT_CHARS)}
                 </div>`;
             };
             if (!v.left || !v.right) return '';
-            return `<div class="vis-compare">${side(v.left, 'cmp-a')}<div class="cmp-divider"></div>${side(v.right, 'cmp-b')}</div>`;
+            return `<div class="vis-compare">${side(v.left, 'cmp-a')}${side(v.right, 'cmp-b')}</div>`;
         }
 
         function visHierarchy(v) {
@@ -5674,7 +5602,7 @@ ${String(excerpt || '').slice(0, VERIFY_EXCERPT_CHARS)}
                 draw: visFormula,
             },
             equation: {
-                use: 'working taught at the board, line by line; each note is written on the arrow into its line',
+                use: 'a calculation or rule worked line by line; each note says what was done to reach its line',
                 spec: '{"type":"equation","lines":[{"expr":"2x + 4 = 10","note":"start"},{"expr":"2x = 6","note":"subtract 4"},{"expr":"x = 3","note":"divide by 2"}]}',
                 check: v => Array.isArray(v.lines) && v.lines.filter(l => l && l.expr).length >= 2,
                 draw: visEquation,
@@ -7855,7 +7783,7 @@ ${String(excerpt || '').slice(0, VERIFY_EXCERPT_CHARS)}
                                     aria-label="Delete ${escAttr(c.title)}" title="Delete">${ICONS.trash}</button>
                         </div>
                     </div>
-                    <div class="course-meta">${done} of ${c.conceptCount} lessons · ${esc(c.language)}</div>
+                    <div class="course-meta">${done} of ${c.conceptCount} lessons</div>
                     <div class="course-progress-row">
                         <div class="course-bar"><div class="course-bar-fill" style="width:${pct}%"></div></div>
                         <span class="course-pct">${pct}%</span>
@@ -7961,33 +7889,22 @@ ${String(excerpt || '').slice(0, VERIFY_EXCERPT_CHARS)}
         function openPreview(index) {
             const concept = courseData.concepts[index];
             const done = progress[index]?.completed;
-            const cached = !!progress[index]?.lesson;
 
             previewIndex = index;
-
-            const num = document.getElementById('previewNum');
-            num.textContent = index + 1;
 
             document.getElementById('previewTitle').textContent = concept.name;
             document.getElementById('previewDesc').textContent = concept.description || '';
 
-            const why = document.getElementById('previewWhy');
-            why.innerHTML = concept.importance
-                ? `<span class="why-label">Why this matters</span>${esc(concept.importance)}`
-                : '';
-
-            const diff = concept.difficulty || 1;
+            const diff = Math.max(1, Math.min(5, Math.round(concept.difficulty) || 1));
             const chips = [
-                `<span class="meta-chip">Difficulty ${'●'.repeat(diff)}${'○'.repeat(Math.max(0, 5 - diff))}</span>`,
-                done ? `<span class="meta-chip">${ICONS.check} Completed</span>` : '',
+                `<span class="difficulty" role="img" aria-label="Difficulty ${diff} of 5">${
+                    [1, 2, 3, 4, 5].map(n => `<i${n <= diff ? ' class="on"' : ''}></i>`).join('')}</span>`,
                 isDueForReview(index) ? `<span class="meta-chip">${ICONS.refresh} Due for review</span>` : '',
-                // Be honest about when a lesson costs an API call
-                cached ? `<span class="meta-chip">Ready — no cost</span>` : `<span class="meta-chip">Will generate now</span>`,
-            ].filter(Boolean).join('');
+            ].join('');
             document.getElementById('previewChips').innerHTML = chips;
 
             document.getElementById('previewStart').textContent =
-                done ? "Review lesson" : cached ? "Start lesson" : "Generate and start";
+                done ? "Review" : "Start";
             // A finished lesson can be practised on paper any time; the sheet is
             // written once and kept.
             document.getElementById('previewSheet').hidden = !done;
@@ -8014,44 +7931,11 @@ ${String(excerpt || '').slice(0, VERIFY_EXCERPT_CHARS)}
         // ============= Screen Manager =============
         let savedPathScroll = 0;
 
-        // Where this lesson sits: {course} › {unit or "Review"}. Needed because the
-        // lesson screen is a full takeover — bottom nav, header, everything that
-        // normally says which course you're in disappears the moment it opens — and
-        // without this the only way to tell is to guess from the lesson's own
-        // content. Read here rather than passed in, because both entry points
-        // (loadLesson, startReviewSession) already set lessonState/currentLessonIndex
-        // before calling openLessonScreen, so there is nothing this needs that
-        // isn't already true by the time it runs.
-        function renderLessonBreadcrumb() {
-            const bar = document.getElementById('lessonBreadcrumb');
-            if (!bar) return;
-
-            const courseName = (courseData?.courseName || '').trim();
-            if (!courseName) { bar.hidden = true; bar.innerHTML = ''; return; }
-
-            const isReview = !!lessonState?.review;
-            const here = isReview
-                ? (lessonState.review.practice ? 'Extra practice' : 'Review')
-                : `Unit ${unitNumber(currentLessonIndex)}`;
-
-            bar.hidden = false;
-            bar.innerHTML = `
-                <button type="button" class="breadcrumb-home" id="breadcrumbHome"
-                        aria-label="Back to ${escAttr(courseName)}">
-                    ${ICONS.home}<span>${esc(courseName)}</span>
-                </button>
-                <span class="breadcrumb-sep" aria-hidden="true">›</span>
-                <span class="breadcrumb-here">${esc(here)}</span>`;
-            // Same destination the X button already goes to — a second, more
-            // legible way back, not a second behaviour to keep in sync.
-            document.getElementById('breadcrumbHome').onclick = exitLesson;
-        }
 
         function openLessonScreen() {
             const path = document.querySelector('.path-container');
             savedPathScroll = path ? path.scrollTop : 0;
 
-            renderLessonBreadcrumb();
             document.body.classList.add('lesson-open');
             const screen = document.getElementById('lessonScreen');
             screen.classList.add('open');
@@ -8504,8 +8388,8 @@ ${excerpt}
                 <div>
                     <div class="feedback-inner">
                         <div class="feedback-head">${correct ? ICONS.check + ' Nice!' : ICONS.x + ' Not quite'}</div>
-                        ${!correct && why ? `<div class="feedback-why">${esc(why)}</div>` : ''}
-                        <div class="feedback-body">${explanation ? esc(explanation) : ''}</div>
+                        ${!correct && why ? `<div class="feedback-why" dir="auto">${esc(why)}</div>` : ''}
+                        <div class="feedback-body" dir="auto">${explanation ? esc(explanation) : ''}</div>
                         <button class="button step-next" id="stepNext">Continue</button>
                     </div>
                 </div>`;
@@ -8534,7 +8418,7 @@ ${excerpt}
                 <div>
                     <div class="feedback-inner">
                         <div class="feedback-head">${ICONS.x} Not quite — one more go</div>
-                        <div class="feedback-body">${esc(nudge)}</div>
+                        <div class="feedback-body" dir="auto">${esc(nudge)}</div>
                         <button class="button step-next" id="stepRetry">Try again</button>
                     </div>
                 </div>`;
@@ -8784,27 +8668,19 @@ ${excerpt}
         function demoLessonContent() {
             return {
                 title: 'Why the Sky Is Blue',
-                estimatedMinutes: 2,
                 hook: {
-                    text: 'Sunlight looks white, but it’s secretly every color mixed together. '
-                        + 'Something in the air is pulling the blue out of that mix before it reaches your eyes.',
+                    text: 'Sunlight looks white. So where does the blue come from?',
                 },
                 cards: [
                     {
                         idea: 'Light scatters off tiny things',
-                        text: 'Air is mostly empty space, but it’s full of gas molecules far smaller than a '
-                            + 'wavelength of light. When sunlight hits one, it bounces off in a random direction — '
-                            + 'physicists call this scattering.',
-                        analogy: 'Like a wave hitting a buoy: the buoy doesn’t block the wave, it just sends out little ripples of its own.',
-                        visual: null,
+                        text: 'Sunlight hits gas molecules in the air and bounces off in every direction.',
+                        visual: { type: 'flow', steps: ['Sunlight', 'Hits a molecule', 'Bounces everywhere'] },
                     },
                     {
                         idea: 'Blue scatters the most',
-                        text: 'Shorter wavelengths scatter far more than longer ones — blue light scatters about '
-                            + 'five times more than red. So blue gets bounced all over the sky, arriving at your eyes '
-                            + 'from every direction, while red mostly goes straight through.',
-                        analogy: null,
-                        visual: null,
+                        text: 'Blue bounces about five times more than red, so it reaches you from all over the sky.',
+                        visual: { type: 'bar', bars: [{ label: 'Blue', value: 5 }, { label: 'Red', value: 1 }] },
                     },
                 ],
                 quiz: [
@@ -8834,8 +8710,6 @@ ${excerpt}
             demoSnapshot = { courseData, progress, activeCourseId, currentLessonIndex, lessonState };
             demoMode = true;
 
-            // No courseName means renderLessonBreadcrumb() stays hidden — there is
-            // no real course to jump back to from inside the demo.
             courseData = { courseName: '', language: 'English', concepts: [{ name: 'Why the Sky Is Blue' }] };
             progress = {};
             activeCourseId = null;
@@ -8852,13 +8726,7 @@ ${excerpt}
                 warmUp: null, missed: [], result: null,
             };
 
-            document.getElementById('lessonXpBadge').textContent = 'Example — nothing is saved';
-            document.getElementById('lessonMeta').innerHTML = `
-                <span class="meta-chip">2 min</span>
-                <span class="meta-chip">${steps.length} steps</span>`;
-
             applyContentDirection();
-            buildStepSegments(steps.length);
             openLessonScreen();
             renderStep();
         }
@@ -8936,44 +8804,57 @@ ${excerpt}
         /**
          * The part of a half-written lesson that is safe to show already.
          *
-         * A lesson is opened before it has finished streaming (see
-         * `loadLesson`), and the one thing that must never happen is a step
-         * moving under a learner who is standing on it. `buildLessonSteps`
-         * lays the opening out as warm-up, hook, prediction, explore and only
-         * then reaches the cards — and none of those four depend on anything
-         * written later. Every field after `explore` is dropped here, cards
-         * included and *especially* cards: `interleavedCount` decides how many
-         * quiz questions sit between them, the quiz is written after them, so
-         * a card rendered early would have questions spliced in around it once
-         * the quiz landed.
-         *
-         * What this buys is the guarantee the whole feature rests on:
+         * The one thing that must never happen is a step moving under a learner
+         * who is standing on it. `buildLessonSteps` lays a lesson out as warm-up,
+         * hook, prediction, explore, first card, and nothing written later can
+         * come between those. After the first card it can: `interleavedCount`
+         * puts quiz questions among the cards, and the quiz is written last. So
+         * the opening stops at the first card, and
          * `buildLessonSteps(openingLesson(l))` is always a prefix of
-         * `buildLessonSteps(l)`, so the steps a learner has already walked
-         * through are exactly the steps the finished lesson would have given
-         * them. `tests/lesson-flow.js` checks that against the real thing.
+         * `buildLessonSteps(l)`. `tests/lesson-flow.js` checks that.
          */
         function openingLesson(lesson) {
             if (!lesson) return null;
+            const first = Array.isArray(lesson.cards) ? lesson.cards[0] : null;
             return {
                 title: lesson.title,
-                estimatedMinutes: lesson.estimatedMinutes,
                 hook: lesson.hook || null,
                 prediction: lesson.prediction || null,
                 explore: lesson.explore || null,
-                cards: [],
+                // Its quotation has not been looked up in the document yet
+                // (see `keepVerbatimSources`), so it is not shown yet.
+                cards: first ? [{ ...first, source: null }] : [],
                 quiz: [],
             };
         }
 
-        // Worth opening early only if there is something to do in it. A hook
-        // alone is one screen and a Continue button, which lands the learner on
-        // the waiting state almost immediately — worse than a spinner, because
-        // it looks like the lesson broke.
-        function openingIsWorthShowing(lesson) {
-            const opening = openingLesson(lesson);
-            if (!opening?.hook) return false;
-            return !!(opening.prediction || opening.explore);
+        // The opening's parts in the order the prompt asks for them. A part has
+        // finished arriving once a later one has begun. An unescaped `"cards":`
+        // cannot occur inside a JSON string, so finding one means the key.
+        const OPENING_PARTS = ['hook', 'prediction', 'explore', 'cards', 'workedExample'];
+
+        // Changes exactly when another part of the opening has finished.
+        function openingMark(text) {
+            const begun = OPENING_PARTS.findLastIndex(k => new RegExp(`"${k}"\\s*:`).test(text));
+            const cards = (text.match(/"idea"\s*:/g) || []).length;
+            return `${begun}/${Math.min(cards, 2)}`;
+        }
+
+        function streamedOpening(text) {
+            const [begun, cards] = openingMark(text).split('/').map(Number);
+            if (begun < 1) return null;
+            const draft = extractJSON(text);
+            if (!draft) return null;
+            const done = {};
+            OPENING_PARTS.slice(0, begun).forEach(k => { done[k] = draft[k]; });
+            // The cards are one list, so its first is finished when the second begins.
+            if (begun === OPENING_PARTS.indexOf('cards') && cards > 1) done.cards = draft.cards;
+            return openingLesson(done);
+        }
+
+        // A hook is enough: reading it takes longer than writing what follows it.
+        function openingIsWorthShowing(opening) {
+            return !!opening?.hook?.text;
         }
 
         // The whole step sequence for a lesson, skipping anything the model
@@ -9023,10 +8904,11 @@ ${excerpt}
             const owner = progress, courseId = activeCourseId;
             const promise = generateLesson(concept, {
                 quiet: true,
-                // A no-op unless someone is actually waiting on this exact
-                // lesson (see `watchingIndex`) — a prefetch running ahead of
-                // the learner must stay invisible until they ask for it.
+                // Kept, so a learner who taps this lesson later opens it on what
+                // has been written so far; drawn now only if they already have
+                // (see `watchingIndex`).
                 onPartial: draft => {
+                    promise.draft = draft;
                     if (watchingIndex === index && progress === owner) openPartialLesson(draft, index, concept);
                 },
             })
@@ -9062,18 +8944,24 @@ ${excerpt}
 
         async function loadLesson(index) {
             if (lessonLoading) {                // already fetching one
+                if (lessonState?.partialFor === index) {   // this one, closed half-read
+                    openLessonScreen();
+                    renderStep();
+                    return;
+                }
                 toast('Still writing the last lesson you opened. Try again in a moment.', 'info');
                 return;
             }
             lessonLoading = true;
             const owner = progress, courseId = activeCourseId;
+            lessonState = null;   // an opening left by an attempt that failed is not this lesson
 
             try {
                 currentLessonIndex = index;
                 const concept = courseData?.concepts?.[index];
                 if (!concept) throw new Error("Lesson concept is unavailable");
 
-                showMessage("Preparing lesson...");
+                showMessage("Writing your lesson…");
 
                 let lesson = progress[index]?.lesson;
 
@@ -9100,19 +8988,20 @@ ${excerpt}
                     // same lesson would spend two of the month's lessons and
                     // arrive later than the one already in flight.
                     showMessage("Almost ready…");
-                    showProgress('This lesson was already being written');
                     // Tells the prefetch's own `onPartial` (see
                     // `prefetchLesson`) that its draft is now safe to draw —
                     // reset in the `finally` below regardless of how this
                     // turns out.
                     watchingIndex = index;
-                    lesson = await prefetching.get(index);
+                    const job = prefetching.get(index);
+                    if (job.draft) openPartialLesson(job.draft, index, concept);
+                    lesson = await job;
                     if (!lesson) {
                         // The background attempt failed quietly. Now that
                         // someone is actually waiting, try again in the
                         // foreground, where both the failure and the progress
                         // are visible.
-                        showMessage("Preparing lesson...");
+                        showMessage("Writing your lesson…");
                         lesson = await generateLesson(concept);
                     }
                     if (!lesson) { closeLessonScreen(); return; }
@@ -9140,7 +9029,7 @@ ${excerpt}
                 // this was still streaming, so swap the finished lesson in
                 // underneath rather than starting it over from step 0.
                 if (lessonState?.partialFor === index) {
-                    applyFinishedLesson(lesson, concept);
+                    applyFinishedLesson(lesson);
                     return;
                 }
 
@@ -9178,9 +9067,7 @@ ${excerpt}
                 document.getElementById('sourcePicker').hidden = true;
                 document.getElementById('learningPath').classList.add('active');
 
-                setLessonChrome(lesson, concept, steps);
                 applyContentDirection();
-                buildStepSegments(steps.length);
                 displayLearningPath();
                 openLessonScreen();
                 renderStep();
@@ -9198,31 +9085,21 @@ ${excerpt}
             }
         }
 
-        // Max possible: base + 10 per gradeable question + perfect-run bonus.
-        // Read off the finished lesson, so it is only ever set once the quiz is
-        // all there — a half-written lesson has no honest number to show.
-        function setLessonChrome(lesson, concept, steps) {
-            const gradeable = (lesson.quiz?.length || 0)
-                + (lesson.practice ? 1 : 0)
-                + (lesson.challenge ? 1 : 0);
-            const maxXp = 20 + gradeable * 10 + (gradeable > 0 ? 25 : 0);
-            document.getElementById('lessonXpBadge').textContent = `Up to ${maxXp} XP`;
-            document.getElementById('lessonMeta').innerHTML = `
-                <span class="meta-chip">${lesson.estimatedMinutes} min</span>
-                <span class="meta-chip">Difficulty ${'●'.repeat(concept.difficulty || 1)}${'○'.repeat(Math.max(0, 5 - (concept.difficulty || 1)))}</span>
-                <span class="meta-chip">${steps.length} steps</span>`;
-        }
 
         /**
-         * Put a lesson on screen before it has finished being written.
+         * Put a lesson on screen before it has finished being written, or add to
+         * one already there.
          *
-         * Only the opening goes up (see `openingLesson`), followed by a
-         * `writing` step that the learner reaches only if they outrun the
-         * model. Nothing here is saved to `progress`: a half-written lesson is
-         * not a lesson, and filing one would hand it back from cache next time
-         * with everything after `explore` missing for good.
+         * The opening goes up (see `openingLesson`), followed by a `writing` step
+         * that the learner reaches only if they outrun the model. Nothing here is
+         * saved to `progress`: a half-written lesson is not a lesson.
          */
         function openPartialLesson(draft, index, concept) {
+            if (lessonState?.partialFor === index) {
+                const more = buildLessonSteps(draft, { warmUp: !!lessonState.warmUp });
+                swapLesson(draft, [...more, { type: 'writing' }]);
+                return true;
+            }
             const warmUp = pickWarmUp(index);
             const steps = buildLessonSteps(draft, { warmUp: !!warmUp });
             if (!steps.length) return false;
@@ -9242,12 +9119,7 @@ ${excerpt}
 
             document.getElementById('sourcePicker').hidden = true;
             document.getElementById('learningPath').classList.add('active');
-            // No chrome yet — the XP total and the step count are both
-            // unknowable until the quiz has arrived, and a number that changes
-            // under the learner is worse than no number.
-            document.getElementById('lessonXpBadge').textContent = '';
             applyContentDirection();
-            buildStepSegments(steps.length);
             displayLearningPath();
             openLessonScreen();
             renderStep();
@@ -9256,32 +9128,27 @@ ${excerpt}
         }
 
         /**
-         * Swap the finished lesson in under a learner who is already reading it.
-         *
-         * Safe only because of the prefix guarantee `openingLesson` exists to
-         * provide: the steps built from the finished lesson begin with exactly
-         * the steps built from its opening, so `lessonState.step` still points
-         * at the same step it did a moment ago. Everything the learner has done
-         * — answers, attempts, the warm-up they were given — is carried across
-         * untouched.
-         *
-         * The screen is only redrawn if they are sitting on the `writing` step,
-         * where redrawing is the whole point. Redrawing anywhere else would
-         * wipe a half-typed answer to a question that has not changed.
+         * Put a longer version of the same lesson under a learner who is already
+         * reading it. They stay on the step they are on, with everything they
+         * have answered, and the screen is redrawn only if they were waiting on
+         * the `writing` step: anywhere else that would wipe a half-typed answer.
          */
-        function applyFinishedLesson(lesson, concept) {
-            const wasWaiting = lessonState.steps[lessonState.step]?.type === 'writing';
-            const steps = buildLessonSteps(lesson, { warmUp: !!lessonState.warmUp });
-            steps.push({ type: 'complete' });
-
+        function swapLesson(lesson, steps) {
+            const here = lessonState.steps[lessonState.step];
+            const waiting = here?.type === 'writing';
+            const at = steps.findIndex(st => st.type === here?.type && st.i === here?.i);
             lessonState.lesson = lesson;
             lessonState.steps = steps;
-            lessonState.partialFor = null;
+            if (!waiting && at >= 0) lessonState.step = at;
+            updateLessonProgress();
+            if (waiting && steps[lessonState.step]?.type !== 'writing') renderStep();
+        }
 
-            setLessonChrome(lesson, concept, steps);
-            buildStepSegments(steps.length);
-            updateStepSegments(lessonState.step, steps.length);
-            if (wasWaiting) renderStep();
+        // The whole lesson has arrived: same steps so far, and now an ending.
+        function applyFinishedLesson(lesson) {
+            const steps = buildLessonSteps(lesson, { warmUp: !!lessonState.warmUp });
+            lessonState.partialFor = null;
+            swapLesson(lesson, [...steps, { type: 'complete' }]);
         }
 
         // The same question with the options moved, so a second look tests the
@@ -9314,7 +9181,6 @@ ${excerpt}
                 lessonState.repair = lessonState.missed.slice(0, MAX_REPAIR)
                     .map(m => ({ ...m, question: reshuffleOptions(m.question) }));
                 steps.splice(step + 1, 0, ...lessonState.repair.map((_, i) => ({ type: 'repair', i })));
-                buildStepSegments(steps.length);
             }
 
             if (lessonState.step < steps.length - 1) {
@@ -9334,28 +9200,12 @@ ${excerpt}
             const s = steps[step];
 
             document.getElementById('lessonTitle').textContent = lesson.title;
-            updateStepSegments(step, steps.length);
+            updateLessonProgress();
 
             // A stale banner from the previous step must never carry over —
             // it lives outside the body that gets replaced below.
             const feedbackBar = document.getElementById('feedbackBar');
             if (feedbackBar) { feedbackBar.className = 'feedback-bar'; feedbackBar.innerHTML = ''; }
-
-            // "7 min · Difficulty · 16 steps" answers "should I start this?" — a
-            // question you only ask once. Leaving it above every question ate the
-            // top of a phone screen on all sixteen steps.
-            //
-            // It belongs on the lesson's own first step, which is the one after
-            // the warm-up when there is one: the warm-up is a question, and a
-            // panel of statistics about a different lesson above a question is
-            // exactly what this was moved off.
-            // Held back entirely while the lesson is still being written: two
-            // of the three chips it carries (the step count, and the XP the
-            // badge beside it shows) cannot be known until the quiz has
-            // arrived. `applyFinishedLesson` fills them in.
-            const meta = document.getElementById('lessonMeta');
-            const introAt = steps.findIndex(x => x.type !== 'warmup');
-            if (meta) meta.hidden = lessonState.partialFor != null || step !== introAt;
 
             const body = document.getElementById('lessonExplanation');
 
@@ -9389,6 +9239,7 @@ ${excerpt}
                 writing: () => stepWriting(),
             };
             body.innerHTML = renderers[s.type]();
+            body.dataset.step = s.type;
             // Interactive diagrams arrive inert, whichever step drew them.
             wireVisuals(body);
             wireStep(s);
@@ -9402,20 +9253,14 @@ ${excerpt}
 
         // ---- Step renderers ----
 
-        // Only reachable on a lesson opened before it finished streaming, and
-        // only if the learner got through the opening faster than the model
-        // wrote the rest. There is no Continue on it: `applyFinishedLesson`
-        // replaces the step list and re-renders the moment the lesson lands, so
-        // the button would be gone before it could be pressed. It says what is
-        // happening rather than showing a bare spinner, because the learner is
-        // mid-lesson here and a spinner with no sentence reads as a hang.
+        // Only reachable on a lesson opened before it finished streaming, by a
+        // learner faster than the model. No Continue on it: `swapLesson` replaces
+        // it the moment the next step has been written.
         function stepWriting() {
             return `
                 <div class="step-writing">
-                    <span class="spinner" aria-hidden="true"></span>
-                    <h2 class="question-text">Still writing the rest…</h2>
-                    <p class="step-writing-note">You got through the opening faster than we could
-                    write the rest of it. This carries on by itself in a moment.</p>
+                    <div class="dot is-thinking" aria-hidden="true"></div>
+                    <p class="step-writing-note">Drawing the next part…</p>
                 </div>`;
         }
 
@@ -9442,14 +9287,14 @@ ${excerpt}
             const { question, label } = lessonState.repair[i];
             return `
                 <div class="step-eyebrow">Let's fix that · ${esc(label)}</div>
-                <div class="step-note">This one didn't land the first time. No marks in it — just get it right.</div>
                 ${renderQuestion(question, 'fix' + i)}`;
         }
 
         function stepHook(l) {
             return `
-                <div class="step-eyebrow">Why this matters</div>
-                ${boardVisual(l.hook.visual, l.hook.text)}
+                <p class="hook-topic">${esc(l.title)}</p>
+                <h2 class="hook-text">${esc(l.hook.text)}</h2>
+                ${stagedVisual(l.hook.visual)}
                 <button class="button step-next" id="stepNext">Continue</button>`;
         }
 
@@ -9457,9 +9302,8 @@ ${excerpt}
             const opts = l.prediction.options.map((o, i) =>
                 `<button type="button" class="option" data-pick="${i}">${esc(o)}</button>`).join('');
             return `
-                <div class="step-eyebrow">Before you read it</div>
+                <div class="step-eyebrow">Take a guess</div>
                 <h2 class="question-text">${esc(l.prediction.question)}</h2>
-                <div class="step-note">Not marked.</div>
                 <div class="options" id="predictOpts">${opts}</div>`;
         }
 
@@ -9472,357 +9316,161 @@ ${excerpt}
         // question nobody asked.
         function stepExplore(l) {
             return `
-                <div class="step-eyebrow">Try it</div>
                 <h2 class="question-text">${esc(l.explore.instruction)}</h2>
                 <div class="explore-figure">${renderVisual(l.explore.visual)}</div>
                 ${l.explore.insight
-                    ? `<div class="explore-insight" id="exploreInsight" hidden>
-                           <span class="analogy-label">What just happened</span>${esc(l.explore.insight)}
-                       </div>`
+                    ? `<div class="explore-insight" id="exploreInsight" hidden>${esc(l.explore.insight)}</div>`
                     : ''}
                 <button class="button step-next" id="stepNext" disabled>Continue</button>`;
         }
 
+        // Heading, figure, one sentence. The learner's own document is one tap
+        // away rather than another block to read.
         function stepCard(l, i) {
             const c = l.cards[i];
-            const analogy = c.analogy
-                ? `<div class="analogy-box"><span class="analogy-label">Think of it this way</span>${esc(c.analogy)}</div>`
-                : '';
             return `
-                <div class="step-eyebrow">Idea ${i + 1} / ${l.cards.length}</div>
-                ${c.idea ? `<h3 class="card-idea">${esc(c.idea)}</h3>` : ''}
-                <div class="concept-text">${inkWords(c.text)}</div>
-                ${boardVisual(c.visual, '', c.text)}
-                ${analogy}
-                ${c.source ? `<div class="card-source"><span class="card-source-label">From your document</span>“${esc(c.source)}”</div>` : ''}
+                ${c.idea ? `<h2 class="card-idea">${esc(c.idea)}</h2>` : ''}
+                ${stagedVisual(c.visual)}
+                <p class="concept-text">${esc(c.text)}</p>
+                ${c.source ? `<details class="card-source"><summary>From your document</summary>“${esc(c.source)}”</details>` : ''}
                 <button class="button step-next" id="stepNext">Continue</button>`;
         }
 
-        // ============= The teaching board =============
-        // A solution is drawn in front of the learner the way a teacher works
-        // it at a board. The exercise is written large at the top. Each step
-        // of the working is a new expression, and the move from one to the
-        // next is a big hand-drawn arrow across the board with the reason
-        // written above it: first the arrow is drawn, then the reason is
-        // written, then the next expression. The expressions alternate sides,
-        // so the arrows sweep the width of the board. The final answer is
-        // underlined. One tap plays one step, because the point is to follow
-        // the working, and a whole solution arriving at once is a solution
-        // skimmed.
-        //
-        // Writing is a reveal in the direction the text is written (left to
-        // right for a formula, right to left for Hebrew), with a pen tip
-        // riding its edge. Every step is in the DOM from the start, hidden;
-        // the controller shows it, measures where its arrow has to go, and
-        // the CSS does the drawing. Under prefers-reduced-motion everything
-        // simply appears, step by step.
-        const BOARD_WORD_MS = 55;     // the word-by-word reveal cards and hooks use
-        const ARROW_MS = 650;         // drawing one arrow
-        const WRITE_MS_PER_CHAR = 38; // how fast the pen writes
-        const WRITE_MIN_MS = 350, WRITE_MAX_MS = 1500;
+        // ============= A worked solution =============
+        // The exercise is large at the top and each tap brings in one line of the
+        // working: what was done, then the result, with whatever is new in it
+        // coloured. One line at a time, because a whole solution arriving at once
+        // is a solution skimmed. Every line is in the DOM from the start, hidden;
+        // the controller shows it and the CSS does the moving.
 
-        // Each word in its own span, numbered from `start`, so the CSS can delay
-        // it by its position. Plain inline spans, not inline-block: they take no
-        // part in bidi, so a Hebrew line with a formula in it still reads right.
-        // A formula is one word here: split into its own words, "3(x + 4)"
-        // would be three pieces that isolateFormulas could only fix one by one,
-        // and in a right-to-left line the pieces would come out in reverse.
-        function inkWords(text, start = 0) {
-            let i = start;
-            const src = String(text || '');
-            const word = part => `<span class="ink" style="--i:${i++}">${esc(part)}</span>`;
-            const words = chunk => chunk.split(/(\s+)/).map(part => !part || /^\s+$/.test(part) ? part : word(part)).join('');
-            let out = '', at = 0;
-            formulaRuns(src).forEach(({ start: a, end: b }) => {
-                out += words(src.slice(at, a)) + word(src.slice(a, b));
-                at = b;
-            });
-            return out + words(src.slice(at));
-        }
-
-        function wordCount(text) {
-            return String(text || '').split(/\s+/).filter(Boolean).length;
-        }
-
-        // Which way a piece of text is written: by its first strong letter, the
-        // way the browser lays it out under unicode-bidi: plaintext.
+        // Which way a line reads: Hebrew right to left, a formula left to right.
         function writingDir(text) {
-            const m = String(text || '').match(/[A-Za-zÀ-ɏͰ-ϿЀ-ӿ]|[֐-׿؀-ۿ]/);
-            return m && /[֐-׿؀-ۿ]/.test(m[0]) ? 'rtl' : 'ltr';
+            RTL_CHARS.lastIndex = 0;
+            return RTL_CHARS.test(String(text || '')) ? 'rtl' : 'ltr';
         }
 
-        function writeMs(text) {
-            return Math.max(WRITE_MIN_MS, Math.min(WRITE_MAX_MS, String(text || '').length * WRITE_MS_PER_CHAR));
-        }
-
-        // Text the pen writes: a box revealed in its own writing direction, with
-        // the pen tip as a sibling (a clip-path would cut off a child).
-        function penText(text, cls) {
-            const dir = writingDir(text);
-            return `<span class="pen-wrap ${cls}" dir="${dir}"><span class="pen-text">${esc(text)}</span><span class="pen-tip" aria-hidden="true"></span></span>`;
-        }
-
-        // The one word the board writes itself, in the lesson's language.
-        const BOARD_ANSWER_LABEL = { Hebrew: 'תשובה', Arabic: 'الجواب', Russian: 'Ответ', Spanish: 'Respuesta', French: 'Réponse' };
+        // The one word the solution writes itself, in the lesson's language.
+        const ANSWER_LABEL = { Hebrew: 'תשובה', Arabic: 'الجواب', Russian: 'Ответ', Spanish: 'Respuesta', French: 'Réponse' };
 
         const sameWorking = (a, b) => String(a || '').replace(/\s+/g, '') === String(b || '').replace(/\s+/g, '');
 
+        // `text` with every number and letter that `before` did not have marked,
+        // so the eye goes to what the step changed. Nothing is marked in prose,
+        // or when everything is new and the colour would say nothing.
+        function markChanges(before, text) {
+            const tokens = String(text || '').match(/\d+(?:[.,]\d+)*|[A-Za-z]+|\s+|[^\sA-Za-z\d]/g) || [];
+            const isTerm = t => /[A-Za-z\d]/.test(t);
+            if (!before || writingDir(text) === 'rtl') return esc(text);
+            const left = String(before).match(/\d+(?:[.,]\d+)*|[A-Za-z]+/g) || [];
+            const fresh = tokens.map(t => {
+                if (!isTerm(t)) return false;
+                const at = left.indexOf(t);
+                if (at < 0) return true;
+                left.splice(at, 1);
+                return false;
+            });
+            if (tokens.every((t, i) => !isTerm(t) || fresh[i])) return esc(text);
+            return tokens.map((t, i) => fresh[i] ? `<mark>${esc(t)}</mark>` : esc(t)).join('');
+        }
+
         // { problem, lines: [{ text, note }], answer } → HTML. Only the problem
-        // shows until boardController plays the steps. An answer that is just
-        // the last line again is not written twice: the last line is marked as
-        // the answer instead.
-        function renderBoard({ problem = '', lines = [], answer = '', id = 'board', lead = '', auto = false, startAt = 100 } = {}) {
-            const nodes = lines.map(line => ({ text: line.text, note: line.note || '' }));
+        // shows until solutionController plays the lines. An answer that is just
+        // the last line again is not written twice: that line is marked instead.
+        function renderSolution({ problem = '', lines = [], answer = '', id = 'solution', auto = false } = {}) {
+            const nodes = lines.map(line => ({ text: line.text, note: line.note || '', final: !!line.final }));
             if (answer) {
                 if (nodes.length && sameWorking(nodes[nodes.length - 1].text, answer)) nodes[nodes.length - 1].final = true;
-                else nodes.push({ text: answer, note: BOARD_ANSWER_LABEL[courseLanguage()] || 'Answer', final: true });
+                else nodes.push({ text: answer, note: ANSWER_LABEL[courseLanguage()] || 'Answer', final: true });
             }
-            const steps = nodes.map((node, n) => {
-                const labelMs = node.note ? writeMs(node.note) : 0;
-                const labelAt = ARROW_MS - 150;
-                const exprAt = labelAt + labelMs + (node.note ? 150 : 0);
-                const exprMs = writeMs(node.text);
-                return `
-                <div class="bd-step${node.final ? ' is-final' : ''}" data-board-line hidden
-                     style="--label-at:${labelAt}ms; --label-ms:${labelMs}ms; --expr-at:${exprAt}ms; --expr-ms:${exprMs}ms; --mark-at:${exprAt + exprMs}ms">
-                    <div class="bd-gap">${node.note ? penText(node.note, 'bd-label') : ''}</div>
-                    <div class="bd-expr ${n % 2 ? 'side-end' : 'side-start'}">${penText(node.text, 'bd-text')}</div>
-                </div>`;
-            }).join('');
             return `
-                <div class="board" id="${escAttr(id)}" data-board${auto ? ` data-board-auto="${startAt + 1300}"` : ''}>
-                    <svg class="bd-arrows" aria-hidden="true" focusable="false"><g filter="url(#sketchy)"></g></svg>
-                    ${lead ? `<div class="board-lead">${inkWords(lead)}</div>` : ''}
-                    ${problem ? `<div class="board-problem"${startAt !== 100 ? ` style="--at:${startAt}ms"` : ''}>${penText(problem, 'bd-text')}</div>` : ''}
-                    <div class="bd-flow">${steps}</div>
+                <div class="solution" id="${escAttr(id)}"${auto ? ' data-solution-auto' : ''}>
+                    ${problem ? `<div class="sol-problem" dir="${writingDir(problem)}">${esc(problem)}</div>` : ''}
+                    ${nodes.map((node, n) => `
+                    <div class="sol-step${node.final ? ' is-final' : ''}" data-solution-line hidden>
+                        <div class="sol-note">${node.note ? `<span dir="${writingDir(node.note)}">${esc(node.note)}</span>` : ''}</div>
+                        <div class="sol-line" dir="${writingDir(node.text)}">${markChanges(n ? nodes[n - 1].text : problem, node.text)}</div>
+                    </div>`).join('')}
                 </div>`;
         }
 
-        // Where the arrow into `step` goes, in board coordinates: from under the
-        // thing written before it, down past the reason written in the gap,
-        // across the board, and down into its own expression.
-        function arrowPath(board, from, step) {
-            // Measured against the arrows' own SVG, which sits inside the
-            // board's border: measuring against the board would shift every
-            // arrow by the border's width.
-            const b = (board.querySelector('.bd-arrows') || board).getBoundingClientRect();
-            const src = from.getBoundingClientRect();
-            const dst = step.querySelector('.bd-expr .bd-text').getBoundingClientRect();
-            const x2 = dst.left + dst.width / 2 - b.left, y2 = dst.top - b.top - 4;
-            const srcMid = src.left + src.width / 2 - b.left;
-            // From the exercise at the top, start on the side away from the
-            // first step, so even the first arrow sweeps across the board.
-            const fromTop = from.closest && from.closest('.board-problem');
-            const x1 = fromTop ? (x2 >= srcMid ? src.left - b.left + 18 : src.right - b.left - 18) : srcMid;
-            const y1 = src.bottom - b.top + 4;
-
-            // The reason sits on the arrow's run: between its two drops when
-            // there is room, beside the drop when the arrow goes straight down.
-            const label = step.querySelector('.bd-label');
-            const span = x2 - x1;
-            let lane = (y1 + y2) / 2;
-            if (label) {
-                label.style.transform = '';
-                label.style.maxWidth = Math.abs(span) >= 120 ? `${Math.abs(span) - 28}px` : `${Math.max(120, b.width / 2 - 30)}px`;
-                const lr = label.getBoundingClientRect();
-                const at = lr.left + lr.width / 2 - b.left;
-                let mid = (x1 + x2) / 2;
-                if (Math.abs(span) < 120) mid = x1 + (x1 > b.width / 2 ? -1 : 1) * (lr.width / 2 + 18);
-                mid = Math.max(lr.width / 2 + 6, Math.min(b.width - lr.width / 2 - 6, mid));
-                label.style.transform = `translateX(${Math.round(mid - at)}px)`;
-                lane = lr.bottom - b.top + 7;
-            }
-
-            let d;
-            if (Math.abs(span) < 40) {
-                d = `M${x1},${y1} C${x1 + 10},${(y1 + y2) / 2} ${x2 - 10},${(y1 + y2) / 2} ${x2},${y2}`;
-            } else {
-                const r = Math.min(26, Math.abs(span) / 3, Math.max(8, lane - y1), Math.max(8, y2 - lane));
-                const sx = Math.sign(span);
-                d = `M${x1},${y1} L${x1},${lane - r} Q${x1},${lane} ${x1 + sx * r},${lane}`
-                  + ` L${x2 - sx * r},${lane} Q${x2},${lane} ${x2},${lane + r} L${x2},${y2}`;
-            }
-            const head = `M${x2 - 7},${y2 - 11} L${x2},${y2} L${x2 + 7},${y2 - 11}`;
-            return { d, head };
-        }
-
-        // Plays a rendered board one step per call. `onChange` runs after each,
-        // so the caller can relabel its buttons.
-        function boardController(root, { onChange = null } = {}) {
-            const parts = root ? [...root.querySelectorAll('[data-board-line]')] : [];
-            const layer = root?.querySelector('.bd-arrows g');
+        // Plays a rendered solution one line per call. `onChange` runs after each.
+        function solutionController(root, { onChange = null } = {}) {
+            const parts = root ? [...root.querySelectorAll('[data-solution-line]')] : [];
             let next = 0;
-            const drawn = [];   // [{ step, from, line, head }]
-
-            const place = item => {
-                const { d, head } = arrowPath(root, item.from, item.step);
-                item.line.setAttribute('d', d);
-                item.head.setAttribute('d', head);
-            };
-
-            const show = (el, instant) => {
-                el.hidden = false;
-                if (instant) el.classList.add('is-instant');
-                const prev = parts.indexOf(el) > 0 ? parts[parts.indexOf(el) - 1].querySelector('.bd-text')
-                    : root.querySelector('.board-problem .pen-wrap');
-                if (!layer || !prev || typeof root.getBoundingClientRect !== 'function') return;
-                const ns = 'http://www.w3.org/2000/svg';
-                const line = document.createElementNS(ns, 'path');
-                const head = document.createElementNS(ns, 'path');
-                line.setAttribute('class', 'bd-arrow');
-                head.setAttribute('class', 'bd-arrow-head');
-                [line, head].forEach(p => {
-                    p.setAttribute('pathLength', '1');
-                    if (instant) p.classList.add('is-instant');
-                    layer.appendChild(p);
-                });
-                const item = { step: el, from: prev, line, head };
-                place(item);
-                drawn.push(item);
-            };
-
-            const step = () => {
-                if (next >= parts.length) return false;
-                const el = parts[next++];
-                show(el, prefersReducedMotion());
-                if (typeof el.scrollIntoView === 'function') el.scrollIntoView({ block: 'nearest', behavior: prefersReducedMotion() ? 'auto' : 'smooth' });
-                if (onChange) onChange();
-                return true;
-            };
-
-            // A phone turned on its side moves every expression; the arrows follow.
-            if (root && typeof ResizeObserver === 'function') {
-                new ResizeObserver(() => drawn.forEach(place)).observe(root);
-            }
-
+            const show = () => { parts[next++].hidden = false; };
             return {
-                step,
-                all: () => { while (next < parts.length) show(parts[next++], true); if (onChange) onChange(); },
+                step: () => {
+                    if (next >= parts.length) return false;
+                    show();
+                    const el = parts[next - 1];
+                    if (typeof el.scrollIntoView === 'function') el.scrollIntoView({ block: 'nearest', behavior: prefersReducedMotion() ? 'auto' : 'smooth' });
+                    if (onChange) onChange();
+                    return true;
+                },
+                all: () => { while (next < parts.length) show(); if (onChange) onChange(); },
                 done: () => next >= parts.length,
                 written: () => next,
                 total: () => parts.length,
             };
         }
 
-        // An "equation" visual taught at the board instead of listed: its first
-        // line is written large, and each line after it arrives by an arrow
-        // with its note written on it. `lead` is a sentence written above it —
-        // the hook says why, the board shows it. Any other visual is drawn as
-        // it always was; a hook with no equation still goes on the board.
-        let boardSeq = 0;
-        // When the words of `text` have all appeared (inkWords' reveal).
-        const inkedMs = text => text ? wordCount(text) * BOARD_WORD_MS + 300 : 100;
-
-        // `after` is the text shown above the board, outside it, which the
-        // board waits for; a lead inside the board is waited for anyway.
-        function boardVisual(v, lead = '', after = '') {
+        // A lesson's figure. An "equation" plays itself line by line; every other
+        // type is drawn.
+        let solutionSeq = 0;
+        function stagedVisual(v) {
             const lines = v?.type === 'equation' ? (v.lines || []).filter(l => l && l.expr) : [];
-            if (lines.length < 2) {
-                return (lead ? renderBoard({ id: `board${++boardSeq}`, lead }) : '') + renderVisual(v);
-            }
-            return renderBoard({
-                id: `board${++boardSeq}`,
-                lead,
+            if (lines.length < 2) return renderVisual(v);
+            return renderSolution({
+                id: `solution${++solutionSeq}`,
                 problem: lines[0].expr,
-                lines: lines.slice(1).map(l => ({ text: l.expr, note: l.note || '' })),
+                lines: lines.slice(1).map((l, i, rest) => ({ text: l.expr, note: l.note || '', final: i === rest.length - 1 })),
                 auto: true,
-                startAt: inkedMs(lead || after),
             });
         }
 
-        // Plays a board by itself, the way a teacher writes without being
-        // asked: after `delay` (the words above it appearing), one line at a
-        // time, each once the one before has finished. A tap writes the rest.
-        // Stops on its own when the step it is on goes away.
-        function autoplayBoard(el, delay = 0) {
-            const ctl = boardController(el);
-            if (!ctl.total()) return ctl;
-            if (prefersReducedMotion()) { ctl.all(); return ctl; }
+        // One line a second, stopping by itself when its step goes away. A tap
+        // shows the rest.
+        const SOLUTION_PACE_MS = 1000;
+        function autoplaySolution(el) {
+            const ctl = solutionController(el);
+            if (prefersReducedMotion()) { ctl.all(); return; }
             let timer = null;
             const pace = () => {
-                if (!el.isConnected || ctl.done()) return;
-                const step = el.querySelectorAll('[data-board-line]')[ctl.written()];
-                ctl.step();
-                const ms = parseInt(step?.style.getPropertyValue('--mark-at'), 10) || 1200;
-                timer = setTimeout(pace, ms + 500);
+                if (!el.isConnected || !ctl.step()) return;
+                timer = setTimeout(pace, SOLUTION_PACE_MS);
             };
-            timer = setTimeout(pace, delay);
+            timer = setTimeout(pace, SOLUTION_PACE_MS / 2);
             el.addEventListener('click', () => { clearTimeout(timer); ctl.all(); }, { once: true });
-            return ctl;
-        }
-
-        // The worked example on the board: problem, the working line by line
-        // with why-notes, then the answer.
-        function workedBoard(w) {
-            return renderBoard({
-                id: 'workedBoard',
-                problem: w.problem,
-                lines: (w.steps || []).map(st => ({ text: st.action, note: st.why })),
-                answer: w.answer,
-            });
         }
 
         function stepWorked(l) {
             const w = l.workedExample;
             return `
-                <div class="step-eyebrow">Worked example</div>
+                <div class="step-eyebrow">Example</div>
                 ${renderVisual(w.visual)}
-                ${workedBoard(w)}
-                <div class="board-controls">
-                    <button type="button" class="button" id="boardNext">Next step</button>
-                    <button type="button" class="button button-secondary" id="boardAll">Show all</button>
-                </div>
-                <button class="button button-secondary step-next" id="stepNext">Continue</button>`;
+                ${renderSolution({
+                    id: 'workedSolution',
+                    problem: w.problem,
+                    lines: (w.steps || []).map(st => ({ text: st.action, note: st.why })),
+                    answer: w.answer,
+                })}
+                <button class="button step-next" id="stepNext">Next step</button>`;
         }
 
-        // Wires a board's two buttons: the primary writes the next line, the
-        // secondary writes the rest. When it is all written the primary step
-        // button takes over, so the next thing to press is always the obvious one.
-        function wireBoardButtons(board, { nextId = 'boardNext', allId = 'boardAll', onDone = null } = {}) {
-            const nextBtn = document.getElementById(nextId);
-            const allBtn = document.getElementById(allId);
-            let finished = false;
-            const ctl = boardController(board, {
-                onChange: () => {
-                    if (!ctl || !ctl.done() || finished) return;
-                    finished = true;
-                    nextBtn?.remove();
-                    allBtn?.remove();
-                    if (onDone) onDone();
-                },
-            });
-            if (nextBtn) nextBtn.onclick = () => ctl.step();
-            if (allBtn) allBtn.onclick = () => ctl.all();
-            return ctl;
-        }
-
-        // Practice is done on paper. The problem goes on the board; the learner
-        // works it in their own notebook; a hint writes the next line of the
-        // solution and no more; only then are the options shown, to check the
-        // result. After grading, the rest of the working can be written out.
-        function practiceLines(p) {
-            return (p.solution || []).map(line => ({ text: line }));
-        }
-
+        // The learner solves it; a hint writes the next line of the working and
+        // no more. After grading, the rest can be written out.
         function stepPractice(l) {
             const p = l.practice;
-            const lines = practiceLines(p);
+            const lines = (p.solution || []).map(line => ({ text: line }));
             const opts = p.options.map((o, i) =>
                 `<button type="button" class="option" data-answer="${i}">${esc(o)}</button>`).join('');
             return `
                 <div class="step-eyebrow">Your turn</div>
-                ${renderBoard({ id: 'practiceBoard', problem: p.problem, lines })}
-                <div class="paper-prompt" id="paperPrompt">
-                    <p dir="ltr">Solve it in your notebook first, then check your answer here.</p>
-                    <div class="paper-actions">
-                        <button type="button" class="button" id="paperReady">I have an answer</button>
-                        ${lines.length ? `<button type="button" class="button button-secondary" id="paperHint">Hint: write the next step</button>`
-                            : (p.hint ? `<button type="button" class="button button-secondary" id="hintBtn">Show hint</button>` : '')}
-                    </div>
-                    ${!lines.length && p.hint ? `<div class="hint-box" id="hintBox" hidden>${esc(p.hint)}</div>` : ''}
-                </div>
-                <div class="options" id="answerOpts" hidden>${opts}</div>
-                ${lines.length ? `<button type="button" class="button button-secondary" id="paperSolution" hidden>Show the full solution</button>` : ''}`;
+                ${renderSolution({ id: 'practiceSolution', problem: p.problem, lines })}
+                <div class="options" id="answerOpts">${opts}</div>
+                ${lines.length > 1 || p.hint ? `<button type="button" class="button button-ghost button-sm" id="hintBtn">Hint</button>` : ''}
+                ${p.hint ? `<div class="hint-box" id="hintBox" hidden>${esc(p.hint)}</div>` : ''}
+                ${lines.length ? `<button type="button" class="button button-secondary" id="showSolution" hidden>Show the solution</button>` : ''}`;
         }
 
         // ============= A practice sheet =============
@@ -9848,7 +9496,7 @@ They will solve it on paper, in a notebook, then check each answer here.
 ${learnerNote()}${example}
 Write ${PRACTICE_SHEET_SIZE} exercises of the kind the lesson taught and the SOURCE MATERIAL uses, from easy to exam level. Numbers that come out cleanly. Solve every exercise yourself before writing it, and check the answer against your own working.
 
-For each exercise: the problem; its full working as the short lines a teacher writes on a board, each with a few words on why (they are written above the arrow that leads to the line); and the final answer. "answerNumber" is the answer as a plain number when it is one number, otherwise null.
+For each exercise: the problem; its full working as short lines, each with a few words on why (they are written above the arrow that leads to the line); and the final answer. "answerNumber" is the answer as a plain number when it is one number, otherwise null.
 
 SOURCE MATERIAL:
 """
@@ -9948,32 +9596,26 @@ Return JSON only:
                 sheet: { ...sheet, index, marks: {} },
                 result: null,
             };
-            document.getElementById('lessonXpBadge').textContent = `${sheet.exercises.length} exercises`;
-            document.getElementById('lessonMeta').innerHTML = `<span class="meta-chip">On paper</span>`;
             applyContentDirection();
-            buildStepSegments(steps.length);
             if (!document.getElementById('lessonScreen').classList.contains('open')) openLessonScreen();
             else resetAsk();
             renderStep();
         }
 
         const PAPER_MARKS = {
-            right: 'I got it right',
-            mistake: 'I made a mistake',
-            stuck: "I couldn't solve it",
+            right: 'Got it',
+            mistake: 'Slipped',
+            stuck: 'Stuck',
         };
 
         function stepPaper(i) {
             const ex = lessonState.sheet.exercises[i];
             return `
-                <div class="step-eyebrow">Exercise ${i + 1} / ${lessonState.sheet.exercises.length}</div>
-                ${renderBoard({ id: 'paperBoard', problem: ex.problem, lines: ex.steps.map(st => ({ text: st.line, note: st.why })), answer: ex.answer })}
-                <div class="paper-prompt" id="paperPrompt">
-                    <p dir="ltr">Solve it in your notebook. Stuck? Get the next step.</p>
-                    <div class="paper-actions">
-                        <button type="button" class="button button-secondary" id="paperHint">Hint: write the next step</button>
-                        <button type="button" class="button" id="paperShow">Show the solution</button>
-                    </div>
+                <div class="step-eyebrow">On paper · ${i + 1} / ${lessonState.sheet.exercises.length}</div>
+                ${renderSolution({ id: 'paperSolution', problem: ex.problem, lines: ex.steps.map(st => ({ text: st.line, note: st.why })), answer: ex.answer })}
+                <div class="paper-actions" id="paperPrompt">
+                    <button type="button" class="button button-secondary" id="paperHint">Hint</button>
+                    <button type="button" class="button" id="paperShow">Show the solution</button>
                 </div>
                 <div class="paper-assess" id="paperAssess" hidden>
                     ${Object.entries(PAPER_MARKS).map(([k, label]) =>
@@ -9993,10 +9635,10 @@ Return JSON only:
                         <div class="cstat"><div class="cstat-val">${count('mistake')}</div><div class="cstat-lbl">Mistakes</div></div>
                         <div class="cstat"><div class="cstat-val">${count('stuck')}</div><div class="cstat-lbl">Stuck</div></div>
                     </div>
-                    ${count('right') < marks.length ? `<div class="step-note" dir="ltr">This topic comes back for review sooner, because some of it did not land yet.</div>` : ''}
+                    ${count('right') < marks.length ? `<div class="step-note" dir="ltr">You'll see this topic again sooner.</div>` : ''}
                     <div class="complete-actions">
                         <button class="button" id="printSheet">Print this sheet</button>
-                        <button class="button button-secondary" id="backToPath">Back to path</button>
+                        <button class="button button-ghost" id="backToPath">Back to path</button>
                     </div>
                 </div>`;
         }
@@ -10027,36 +9669,31 @@ Return JSON only:
         function stepQuiz(l, i) {
             const q = l.quiz[i];
             return `
-                <div class="step-eyebrow">Question ${i + 1} / ${l.quiz.length}</div>
                 ${renderQuestion(q, 'quiz')}`;
         }
 
         function stepChallenge(l) {
             return `
                 <div class="step-eyebrow challenge-eyebrow">Final challenge</div>
-                <div class="step-note">Put it all together.</div>
                 ${renderQuestion(l.challenge, 'chal')}`;
         }
 
         function stepSummary(l) {
             const s = l.summary;
-            const facts = s.keyFacts.map(f => `<li>${esc(f)}</li>`).join('');
+            const facts = s.keyFacts.map(f => `<li>${ICONS.check}<span>${esc(f)}</span></li>`).join('');
             return `
-                <div class="step-eyebrow">Summary</div>
-                <div class="concept-text"><strong>The main idea</strong><br>${esc(s.mainIdea)}</div>
-                ${boardVisual(s.visual)}
-                ${facts ? `<div class="summary-facts"><strong>Key facts</strong><ul>${facts}</ul></div>` : ''}
-                ${s.commonMistake ? `<div class="misconception-box"><strong>Common Misconception:</strong><br>${esc(s.commonMistake)}</div>` : ''}
-                ${s.realWorld ? `<div class="example-box"><div class="example-label">Real-World Example:</div>${esc(s.realWorld)}</div>` : ''}
+                <h2 class="hook-text">${esc(s.mainIdea)}</h2>
+                ${stagedVisual(s.visual)}
+                ${facts ? `<ul class="summary-facts">${facts}</ul>` : ''}
+                ${s.commonMistake ? `<div class="misconception-box">${ICONS.x}<span>${esc(s.commonMistake)}</span></div>` : ''}
                 <button class="button step-next" id="stepNext">Continue</button>`;
         }
 
         function stepMemory(l) {
             return `
-                <div class="step-eyebrow">In your own words</div>
                 <h2 class="question-text">${esc(l.memoryCheck.prompt)}</h2>
-                <textarea class="memory-input" id="memoryInput" placeholder="Write it in your own words…"></textarea>
-                <button class="button" id="memorySubmit">Check my answer</button>
+                <textarea class="memory-input" id="memoryInput" placeholder="In your own words…" dir="auto"></textarea>
+                <button class="button step-next" id="memorySubmit">Check</button>
                 <div class="feedback" id="memoryFeedback" role="status" aria-live="polite" hidden></div>`;
         }
 
@@ -10081,8 +9718,8 @@ Return JSON only:
                         <div class="cstat"><div class="cstat-val">${correct}/${total}</div><div class="cstat-lbl">Correct</div></div>
                     </div>
                     <div class="step-note">${practice
-                        ? 'Extra practice doesn\'t change your review schedule — your due dates are exactly where they were.'
-                        : 'Lessons you remembered well come back later. Shaky ones come back tomorrow.'}</div>
+                        ? 'Your review schedule stays the same.'
+                        : 'What you knew comes back later. The rest, tomorrow.'}</div>
                     <div class="complete-actions">
                         <button class="button" id="backToPath">Back to path</button>
                     </div>
@@ -10092,7 +9729,7 @@ Return JSON only:
         // Commit the result. Separate from rendering so re-rendering can't
         // re-award XP or re-save progress.
         function commitLessonResult() {
-            const { correct, total, startedAt } = lessonState;
+            const { correct, total } = lessonState;
             const accuracy = total ? Math.round((correct / total) * 100) : 100;
             const xp = 20 + correct * 10 + (accuracy === 100 && total > 0 ? 25 : 0);
 
@@ -10107,12 +9744,11 @@ Return JSON only:
             updateProgress();
             bumpStreak();
             renderHud();
-            return { accuracy, xp, minutes: Math.max(1, Math.round((Date.now() - startedAt) / 60000)) };
+            return { accuracy, xp };
         }
 
         function stepComplete(l) {
-            const { correct, total } = lessonState;
-            const { accuracy, xp, minutes: mins } = lessonState.result;
+            const { accuracy, xp } = lessonState.result;
 
             const isLast = currentLessonIndex >= courseData.concepts.length - 1;
             return `
@@ -10122,16 +9758,14 @@ Return JSON only:
                     <div class="complete-stats">
                         <div class="cstat"><div class="cstat-val">+${xp}</div><div class="cstat-lbl">XP</div></div>
                         <div class="cstat"><div class="cstat-val">${accuracy}%</div><div class="cstat-lbl">Accuracy</div></div>
-                        <div class="cstat"><div class="cstat-val">${correct}/${total}</div><div class="cstat-lbl">Correct</div></div>
-                        <div class="cstat"><div class="cstat-val">${mins}m</div><div class="cstat-lbl">Time</div></div>
                     </div>
-                    ${isLast ? `<div class="step-note">You finished the whole course. Well done.</div>` : ''}
+                    ${isLast ? `<div class="step-note">You finished the whole course.</div>` : ''}
                     <!-- One obvious next step, with the way back underneath it —
                          not two buttons of equal weight side by side. -->
                     <div class="complete-actions">
                         ${isLast ? '' : `<button class="button" id="continueNext">Next lesson</button>`}
-                        <button class="button button-secondary" id="moreExercises">More exercises like this</button>
-                        <button class="button ${isLast ? '' : 'button-secondary'}" id="backToPath">Back to path</button>
+                        <button class="button button-secondary" id="moreExercises">More practice</button>
+                        <button class="button ${isLast ? '' : 'button-ghost'}" id="backToPath">Back to path</button>
                     </div>
                 </div>`;
         }
@@ -10147,7 +9781,7 @@ Return JSON only:
                     <div class="complete-stats">
                         <div class="cstat"><div class="cstat-val">${correct}/${total}</div><div class="cstat-lbl">Correct</div></div>
                     </div>
-                    <div class="step-note">Every real lesson works exactly like this one — written from your own material, with a warm-up, a quiz, and a repair round if something doesn't stick.</div>
+                    <div class="step-note">Yours will be written from your own material.</div>
                     <div class="complete-actions">
                         <button class="button" id="demoExitBtn">${onboardingPaused ? 'Back to setting up' : 'Build my own course'}</button>
                     </div>
@@ -10197,15 +9831,15 @@ Return JSON only:
                 }
             }
 
-            // A board that plays itself carries when its first line is due.
-            document.querySelectorAll('[data-board-auto]').forEach(el =>
-                autoplayBoard(el, Number(el.dataset.boardAuto) || 0));
+            document.querySelectorAll('#lessonExplanation [data-solution-auto]').forEach(autoplaySolution);
 
             if (s.type === 'worked') {
-                const ctl = wireBoardButtons(document.getElementById('workedBoard'), {
-                    onDone: () => document.getElementById('stepNext')?.classList.remove('button-secondary'),
+                // One button: it plays the working, and then it moves on.
+                const ctl = solutionController(document.getElementById('workedSolution'), {
+                    onChange: () => { if (ctl.done()) next.textContent = 'Continue'; },
                 });
-                ctl.step();   // the first line is written as the step opens
+                next.onclick = () => { if (!ctl.step()) advanceStep(); };
+                if (!ctl.step()) next.textContent = 'Continue';
             }
 
             if (s.type === 'quiz' || s.type === 'challenge') {
@@ -10244,30 +9878,19 @@ Return JSON only:
             }
 
             if (s.type === 'practice') {
-                // Solved on paper first (see stepPractice); then graded like a
-                // choice question, with the full working on offer afterwards.
                 const p = lessonState.lesson.practice;
-                const board = boardController(document.getElementById('practiceBoard'));
+                const working = solutionController(document.getElementById('practiceSolution'));
                 const hintBtn = document.getElementById('hintBtn');
                 if (hintBtn) hintBtn.onclick = () => {
-                    document.getElementById('hintBox').hidden = false;
-                    hintBtn.remove();
+                    // The last line of working is the answer itself, so a hint
+                    // never writes that one.
+                    if (working.written() < working.total() - 1) working.step();
+                    else document.getElementById('hintBox').hidden = false;
+                    const more = working.written() < working.total() - 1;
+                    if (!more) hintBtn.remove();
                 };
-                const paperHint = document.getElementById('paperHint');
-                if (paperHint) paperHint.onclick = () => {
-                    board.step();
-                    // The last line of working is the answer itself — a hint
-                    // that writes it is not a hint any more.
-                    if (board.written() >= board.total() - 1) paperHint.remove();
-                };
-                document.getElementById('paperReady').onclick = () => {
-                    document.getElementById('paperPrompt').hidden = true;
-                    const opts = document.getElementById('answerOpts');
-                    opts.hidden = false;
-                    opts.querySelector('.option')?.focus({ preventScroll: true });
-                };
-                const solutionBtn = document.getElementById('paperSolution');
-                if (solutionBtn) solutionBtn.onclick = () => { board.all(); solutionBtn.remove(); };
+                const solutionBtn = document.getElementById('showSolution');
+                if (solutionBtn) solutionBtn.onclick = () => { working.all(); solutionBtn.remove(); };
                 wireQuestion({
                     type: 'choice', text: p.problem, options: p.options,
                     correct: p.correct,
@@ -10276,7 +9899,8 @@ Return JSON only:
                     const msg = correct ? p.feedback.correct : p.feedback.incorrect;
                     const body = document.querySelector('#feedbackBar .feedback-body');
                     if (body && msg) body.textContent = msg;
-                    if (solutionBtn && !board.done()) solutionBtn.hidden = false;
+                    hintBtn?.remove();
+                    if (solutionBtn && !working.done()) solutionBtn.hidden = false;
                 });
             }
 
@@ -10312,19 +9936,19 @@ Return JSON only:
             }
 
             if (s.type === 'paper') {
-                const board = boardController(document.getElementById('paperBoard'));
+                const working = solutionController(document.getElementById('paperSolution'));
                 const hint = document.getElementById('paperHint');
                 const assess = document.getElementById('paperAssess');
                 const finish = () => {
-                    board.all();
+                    working.all();
                     document.getElementById('paperPrompt').hidden = true;
                     assess.hidden = false;
                 };
                 hint.onclick = () => {
-                    board.step();
+                    working.step();
                     // What is left is the answer itself: a hint that writes
                     // it is not a hint any more.
-                    if (board.total() - board.written() <= 1) hint.remove();
+                    if (working.total() - working.written() <= 1) hint.remove();
                 };
                 document.getElementById('paperShow').onclick = finish;
                 assess.querySelectorAll('[data-mark]').forEach(btn => {
@@ -10571,9 +10195,6 @@ Return JSON only:
             // The path lives under the Home tab — it's what Home shows once a
             // course is open, not a fifth tab.
             setActiveNav(name === 'path' ? 'home' : name);
-            // The tagline is onboarding copy — it explains the app to someone who
-            // has never used it. Once you're signed in and past the upload screen
-            // it is just chrome eating the top third of a phone.
             // The pitch, the FAQ, the footer and the sticky CTA are all one
             // audience: someone who has never signed in, looking at Home. A
             // signed-in learner gets none of it — and on any other screen it
@@ -10586,10 +10207,6 @@ Return JSON only:
             publicViewActive = publicView;
             syncStickyCta();
 
-            const tagline = document.getElementById('t_subtitle');
-            // The hero says the same thing at length and two lines lower, so
-            // while it's up the tagline is the sentence read twice.
-            if (tagline) tagline.hidden = publicView || (!!currentUser && name !== 'home');
             // The pre-paint script in index.html guesses "signed in" from a
             // leftover Supabase key in localStorage and hides the block in CSS.
             // We now know the truth, and [hidden] above is the only switch that
@@ -10642,7 +10259,7 @@ Return JSON only:
             const text = document.getElementById('textInput').value;
             // Used to return silently on empty input, which read as a dead button.
             if (!text.trim()) {
-                showError('Paste some study material first, then tap "Build learning path".');
+                showError('Paste some study material first.');
                 return;
             }
             // The loading overlay already blocks the screen, but the button keeps its
@@ -10812,25 +10429,22 @@ Return JSON only:
         const ONBOARDING_VALUES = [
             {
                 icon: 'file',
-                title: 'It teaches your material, not a syllabus',
-                body: 'Give it a PDF, a chapter or a page of notes. It reads the whole thing, '
-                    + 'finds the 10 to 20 ideas inside it, and puts them in the order they have to be learned.',
-                visual: { type: 'flow', steps: ['Your document', '10–20 ideas found', 'Ordered by what to learn first'] },
+                title: 'Your material becomes a course',
+                body: 'A PDF, a chapter, a page of notes.',
+                visual: { type: 'flow', steps: ['Your file', 'Key ideas', 'Short lessons'] },
             },
             {
                 icon: 'star',
-                title: 'Lessons you do, not lessons you read',
-                body: 'Every idea becomes a short lesson: a question before the explanation, diagrams you can '
-                    + 'drag, a worked example, a quiz. Every fact in it comes from your document.',
+                title: 'You learn by doing',
+                body: 'Try, see, answer. A few minutes each.',
                 visual: { type: 'compare',
-                    left: { title: 'Reading', points: ['Paragraphs, top to bottom', 'You judge if it landed'] },
-                    right: { title: 'This app', points: ['A question before the answer', 'Right or wrong, right away'] } },
+                    left: { title: 'Reading', points: ['Long paragraphs', 'No feedback'] },
+                    right: { title: 'This app', points: ['Diagrams to play with', 'Feedback right away'] } },
             },
             {
                 icon: 'refresh',
-                title: 'It brings things back before you forget them',
-                body: 'Each finished lesson is scheduled for review by how well it went — and the next lesson '
-                    + 'opens with one question from whatever is closest to being forgotten.',
+                title: 'It comes back before you forget',
+                body: 'Each lesson returns at the right time.',
                 visual: { type: 'timeline', events: [
                     { label: 'Day 1', text: 'Learned' }, { label: 'Day 3', text: 'Reviewed' },
                     { label: 'Day 7', text: 'Reviewed' }, { label: 'Day 21', text: 'Remembered' },
@@ -10843,10 +10457,10 @@ Return JSON only:
         // between two questions that feel like being met and one that feels
         // like a form.
         const ONBOARDING_GOALS = [
-            { id: 'exam',     icon: 'cap', label: 'An exam or a course',     detail: 'Textbook chapters, lecture notes, past papers' },
-            { id: 'work',     icon: 'briefcase', label: 'Something for work',      detail: 'A manual, a spec, a field you have just moved into' },
-            { id: 'curious',  icon: 'compass', label: 'My own curiosity',        detail: 'No deadline, no exam — I just want to understand it' },
-            { id: 'teaching', icon: 'chat', label: 'I teach or explain this', detail: 'Material I need to know well enough to hand on' },
+            { id: 'exam',     icon: 'cap', label: 'An exam or a course' },
+            { id: 'work',     icon: 'briefcase', label: 'Something for work' },
+            { id: 'curious',  icon: 'compass', label: 'My own curiosity' },
+            { id: 'teaching', icon: 'chat', label: 'I teach or explain this' },
         ];
 
         // The interests exist to choose a starter course, so every one of them
@@ -11031,10 +10645,10 @@ Cover its core ideas, the terms someone needs, how it shows up in everyday life,
                 .map(id => INTERESTS.find(i => i.id === id))
                 .filter(Boolean)
                 .map(i => i.label);
-            if (!picked.length) return 'Not set yet — tap to pick your subjects and see the intro again';
+            if (!picked.length) return 'Tap to choose';
             const shown = picked.slice(0, 3).join(', ');
             const more = picked.length - 3;
-            return `${shown}${more > 0 ? ` and ${more} more` : ''} — tap to change`;
+            return `${shown}${more > 0 ? ` and ${more} more` : ''}`;
         }
 
         // { done, goal, interests, completedAt, skipped } — what the account
@@ -11198,10 +10812,8 @@ Cover its core ideas, the terms someone needs, how it shows up in everyday life,
             const valueAt = VALUE_STEPS.indexOf(step);
             if (valueAt >= 0) {
                 const v = ONBOARDING_VALUES[valueAt];
-                const isFirst = valueAt === 0;
                 const isLast = valueAt === ONBOARDING_VALUES.length - 1;
                 return `
-                    ${isFirst ? '<p class="onb-kicker">Anything you\'re studying, as a course you can do</p>' : ''}
                     <div class="onb-value-solo">
                         <span class="onb-value-solo-icon">${ICONS[v.icon]}</span>
                         <h2 class="onb-title">${esc(v.title)}</h2>
@@ -11209,16 +10821,14 @@ Cover its core ideas, the terms someone needs, how it shows up in everyday life,
                         ${renderVisual(v.visual)}
                     </div>
                     ${isLast ? `
-                        <p class="onb-foot-note">Two quick questions next, then a course to start on. Under a minute.</p>
                         <button type="button" class="button button-ghost button-block" id="onbTryDemo">
-                            Or see a two-minute example lesson first
+                            See an example lesson
                         </button>` : ''}`;
             }
 
             if (step === 'goal') {
                 return `
                     <h2 class="onb-title">What are you learning for?</h2>
-                    <p class="onb-lede">One tap. It shapes what we suggest, and you can change it later.</p>
                     <div class="options">
                         ${ONBOARDING_GOALS.map(g => `
                             <button type="button" class="option onb-choice${onboardingRun.goal === g.id ? ' picked' : ''}"
@@ -11226,7 +10836,6 @@ Cover its core ideas, the terms someone needs, how it shows up in everyday life,
                                 <span class="onb-icon">${ICONS[g.icon]}</span>
                                 <span class="onb-choice-text">
                                     <strong>${esc(g.label)}</strong>
-                                    <span>${esc(g.detail)}</span>
                                 </span>
                             </button>`).join('')}
                     </div>`;
@@ -11244,7 +10853,6 @@ Cover its core ideas, the terms someone needs, how it shows up in everyday life,
                 const preview = n ? starterPicks(onboardingRun.interests, 1)[0] : null;
                 return `
                     <h2 class="onb-title">What are you interested in?</h2>
-                    <p class="onb-lede">Pick one — it decides which course we offer you to start on.</p>
                     <div class="onb-grid">
                         ${INTERESTS.map(i => {
                             const on = onboardingRun.interests.includes(i.id);
@@ -11260,15 +10868,13 @@ Cover its core ideas, the terms someone needs, how it shows up in everyday life,
                     <div class="onb-preview" role="status">
                         <span class="onb-preview-label">You'll be offered</span>
                         <strong class="onb-preview-title">${esc(preview.title)}</strong>
-                    </div>` : `<p class="onb-count" role="status">Tap one to see what it unlocks</p>`}`;
+                    </div>` : `<p class="onb-count" role="status">Tap one</p>`}`;
             }
 
             // starter
             const picks = starterPicks(onboardingRun.interests);
             return `
                 <h2 class="onb-title">Start with one of these</h2>
-                <p class="onb-lede">A short piece of real material, in a subject you picked — built into a
-                   course exactly the way your own PDF would be, and yours to keep, rename or delete.</p>
                 <div class="onb-starters">
                     ${picks.map(s => `
                         <button type="button" class="option onb-starter${onboardingRun.starter === s.id ? ' picked' : ''}"
@@ -11281,17 +10887,14 @@ Cover its core ideas, the terms someone needs, how it shows up in everyday life,
                         </button>`).join('')}
                 </div>
                 <div class="onb-topic">
-                    <label class="field-label" for="onbTopicInput">Or name any subject at all</label>
+                    <label class="field-label" for="onbTopicInput">Or any other subject</label>
                     <input type="text" id="onbTopicInput" class="auth-input" maxlength="60" autocomplete="off"
                            placeholder="e.g. Roman roads, options trading, sourdough"
                            value="${escAttr(onboardingRun.topic || '')}" />
-                    <p class="field-hint">No document needed — the app writes the material, then builds the
-                       course from it the same way.</p>
                 </div>
-                <p class="onb-foot-note">Building it takes about a minute and uses one course from your plan,
-                   exactly like uploading your own material would.</p>
+                <p class="onb-foot-note">Takes about a minute and uses one course from your plan.</p>
                 <button type="button" class="button button-ghost button-block" id="onbOwnMaterial">
-                    I'd rather upload my own material
+                    Upload my own instead
                 </button>`;
         }
 
@@ -11423,8 +11026,7 @@ Cover its core ideas, the terms someone needs, how it shows up in everyday life,
             if (topic) {
                 // The one build that has to write its own material first. It is
                 // the same overlay the upload path uses, one stage earlier.
-                showStages(BUILD_STAGES, 'read');
-                showMessage(`Writing material on ${topic}…`);
+                showMessage(`Writing about ${topic}…`);
                 const primer = await generateInterestPrimer(topic);
                 if (!primer) {
                     hideMessage();
@@ -11500,8 +11102,8 @@ Cover its core ideas, the terms someone needs, how it shows up in everyday life,
             // The landing page says the same thing at index.html's FAQ; if the
             // migration ever changes again, both move together.
             document.getElementById('authSubtitle').textContent = isUp
-                ? 'Three days free, no card. Your courses sync to every device you sign in on.'
-                : 'Your courses, progress and review schedule live on your account.';
+                ? 'Three days free, no card.'
+                : 'Your courses, on every device.';
             document.getElementById('authSubmitBtn').textContent = isUp ? 'Sign up' : 'Sign in';
             const err = document.getElementById('authError');
             err.hidden = true;
@@ -11684,7 +11286,7 @@ Cover its core ideas, the terms someone needs, how it shows up in everyday life,
                         `${p.courses} course${p.courses === 1 ? '' : 's'} a month`,
                         `up to ${p.lessonsPerCourse} lessons each`,
                         p.depth,
-                        `reads about ${pages} page${pages === 1 ? '' : 's'} of your document when planning the course`,
+                        `reads about ${pages} page${pages === 1 ? '' : 's'} per document`,
                     ].map(f => `<li>${ICONS.check}<span>${f}</span></li>`).join('');
                     return `
                         <li class="plan-card${here ? ' is-current' : ''}">
@@ -11703,11 +11305,7 @@ Cover its core ideas, the terms someone needs, how it shows up in everyday life,
             uiAlert(
                 `<ul class="plan-list">${rows}</ul>
                  ${debugNote}
-                 <p>Subscribing opens Grow's own secure payment page — card details go to Grow, never
-                 to us. Your plan updates automatically within a few seconds of paying. Cancel any time from
-                 Account → Manage billing, and everything you've already built keeps working either way:
-                 open any course, replay any lesson, and run reviews as often as you like — replays and
-                 reviews reuse lessons you already generated and never count against a limit.</p>`,
+                 <p>Payment is on Grow's secure page. Cancel any time, and keep every lesson you have built.</p>`,
                 !lapsed && (!entitlement || entitlement.trialing || entitlement.active) ? 'Plans'
                     : entitlement?.hasGrowToken ? 'Your plan has ended' : 'Your trial has ended',
                 { html: true });

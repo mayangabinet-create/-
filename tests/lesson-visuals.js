@@ -880,7 +880,7 @@ console.log('\n== the lesson prompt ==');
   ok('and drops the domain shelf the third block now carries',
      !tail.includes('TEMPLATES —') && !tail.includes('"right-triangle"'));
   ok('but keeps everything specific to this concept',
-     tail.includes(P.KIND_PLAYBOOK.geometry) && tail.includes('"title":') && tail.includes('SOURCE'));
+     tail.includes(P.KIND_PLAYBOOK.geometry) && tail.includes(concept.name) && tail.includes('SOURCE'));
 
   // What Pro/Max actually sends is these three pieces concatenated, in this
   // order (see generateLesson in app.js), in place of the one standalone

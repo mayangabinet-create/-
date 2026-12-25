@@ -1593,7 +1593,7 @@ ${standalone ? `${lessonQuestionTypes()}
 
 Quantities: 2-3 cards. 3-4 steps in workedExample. 4 quiz questions.
 Quiz question 1 is asked right after card 1 and question 2 right after card 2,
-so each uses only the cards before it.
+so each uses only the cards before it. No question mentions a card.
 Every card carries a visual, no two the same type, unless any figure would
 mislead. Choose each question's type for what it tests, not for variety; where
 the material is quantitative, make the learner work it out (numeric).

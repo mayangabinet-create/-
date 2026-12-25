@@ -22,5 +22,5 @@ assert.ok(authProblem(null).text, 'and nothing at all still says something');
 
 assert.match(app, /signUp\(\{ email, password, options: \{ emailRedirectTo: appBaseUrl\(\) \+ '\/' \} \}\)/, 'the confirmation link comes back to this site');
 assert.match(app, /identities\?\.length === 0/, 'an address that already has an account is not told to wait for an email');
-assert.match(html, /id="authGoogleBtn" hidden/, 'Google is hidden until the project says it is on');
+assert.match(html, /id="authGoogleBtn" hidden/, 'Google is hidden until it is switched on');
 console.log('auth email: ok');

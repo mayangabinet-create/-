@@ -11116,7 +11116,6 @@ Cover its core ideas, the terms someone needs, how it shows up in everyday life,
             err.hidden = true;
             err.className = 'error-message';
             document.getElementById('authResendBtn').hidden = true;
-            offerGoogle();
 
             const pwInput = document.getElementById('authPassword');
             const pwToggle = document.getElementById('authPasswordToggle');
@@ -11518,19 +11517,11 @@ Cover its core ideas, the terms someone needs, how it shows up in everyday life,
             }
         });
 
-        // Google is offered only while the project has it switched on: with it
-        // off, the button led to a page of raw JSON.
-        let googleChecked = false;
-        async function offerGoogle() {
-            if (googleChecked) return;
-            googleChecked = true;
-            try {
-                const res = await fetch(`${SUPABASE_URL}/auth/v1/settings`, { headers: { apikey: SUPABASE_ANON_KEY } });
-                if (!res.ok || !(await res.json())?.external?.google) return;
-                document.getElementById('authGoogleBtn').hidden = false;
-                document.getElementById('authDivider').hidden = false;
-            } catch (_) { googleChecked = false; }
-        }
+        // Set to true once Google is switched on in Supabase (Authentication →
+        // Providers). While it is off, the button leads to a page of raw JSON.
+        const GOOGLE_SIGN_IN = false;
+        document.getElementById('authGoogleBtn').hidden = !GOOGLE_SIGN_IN;
+        document.getElementById('authDivider').hidden = !GOOGLE_SIGN_IN;
 
         async function submitAuth() {
             const emailEl = document.getElementById('authEmail');

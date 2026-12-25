@@ -28,7 +28,7 @@
          X-Frame-Options aren't here on purpose — both are HTTP-header-only
          per spec, silently ignored in a meta tag, and GitHub Pages doesn't
          let this app set custom response headers. -->
-    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://cdn.jsdelivr.net 'sha256-oQnHnQvKi7y1+dB+f25NSz3D9afdzpOU/HN5bd2O2i0=' 'sha256-pCIcK7tGiEuFLlwGrhhG8kDwX6WLhIWGlEIsvAsSSaA=' 'sha256-00kaYpfwXz1wCBpEWYholZg4m5P33lp2BrBidA0wrD8=' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self'; font-src 'self'; connect-src 'self' https://kgkdkkqoebnpahvetwzk.supabase.co https://cdn.jsdelivr.net https://tessdata.projectnaptha.com; worker-src 'self' blob:; child-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'self'">
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://cdn.jsdelivr.net 'sha256-oQnHnQvKi7y1+dB+f25NSz3D9afdzpOU/HN5bd2O2i0=' 'sha256-pCIcK7tGiEuFLlwGrhhG8kDwX6WLhIWGlEIsvAsSSaA=' 'sha256-mET5elKWWnOoBQ16hLn612l0A00QAMPzX7bqZteOVXw=' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self'; font-src 'self'; connect-src 'self' https://kgkdkkqoebnpahvetwzk.supabase.co https://cdn.jsdelivr.net https://tessdata.projectnaptha.com; worker-src 'self' blob:; child-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'self'">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>AI Learning Path</title>
     <meta name="description" content="Turn a PDF or your own notes into an interactive, spaced-repetition learning path.">
@@ -156,7 +156,7 @@
               "name": "What do I actually get from one upload?",
               "acceptedAnswer": {
                 "@type": "Answer",
-                "text": "A course: a path of short lessons built from your document, each one explaining a single idea and ending in a question that checks you got it. How many lessons depends on your plan — between 10 and 15 per course — and the app schedules reviews so ideas come back before they fade rather than all at once the night before."
+                "text": "A course: a path of short lessons built from your document, each one explaining a single idea and ending in a question that checks you got it. How many lessons depends on how much you upload — a few pages make a short course, a long document up to 10 to 15 lessons, depending on your plan — and the app schedules reviews so ideas come back before they fade rather than all at once the night before."
               }
             },
             {
@@ -3047,6 +3047,7 @@
            alignment stays the lesson's. */
         [dir="rtl"] .option, [dir="rtl"] .question-text, [dir="rtl"] .concept-text,
         [dir="rtl"] .feedback-body, [dir="rtl"] .hint-box { unicode-bidi: plaintext; }
+        [dir="rtl"] .reads-rtl { unicode-bidi: isolate; direction: rtl; }
         [dir="rtl"] .option,
         [dir="rtl"] .feedback-bar,
         [dir="rtl"] .summary-facts,
@@ -3520,8 +3521,7 @@
                         <div class="faq-answer">
                             <p>A course: a path of short lessons built from your document,
                             each one explaining a single idea and ending in a question that
-                            checks you got it. How many lessons depends on your plan — between
-                            10 and 15 per course — and the app schedules reviews so ideas come
+                            checks you got it. How many lessons depends on how much you upload — a few pages make a short course, a long document up to 10 to 15 lessons, depending on your plan — and the app schedules reviews so ideas come
                             back before they fade rather than all at once the night before.</p>
                         </div>
                     </details>
@@ -3824,7 +3824,7 @@
         <button type="button" id="bootFailureReload">Reload</button>
     </div>
 
-    <script src="app.js?v=0269cabe5d"></script>
+    <script src="app.js?v=bd9c62d1c2"></script>
     <script>
         // app.js sets window.__appBooted on its last line. If it isn't set by the
         // time the page settles, something stopped the script partway through.

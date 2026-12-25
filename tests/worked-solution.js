@@ -60,6 +60,8 @@ console.log('\n== formulas in a right-to-left line ==');
   ok("the sentence's full stop stays outside it", !runs('אל 3(x + 4).')[0].endsWith('.'));
   ok('a bare number or word is left alone', runs('את 6 ואת 9').length === 0 && runs('Answer').length === 0);
   ok('an option that is all formula is one run', runs('4(x − 3)').join('|') === '4(x − 3)');
+  ok('the hyphen after a Hebrew prefix is not a minus', runs('הנקודה ו-B נמצאת למטה').length === 0
+     && runs('מ-3x + 12').join('|') === '3x + 12' && runs('הערך −5 + x').join('|') === '−5 + x');
   ok('a squared term and an equation count', runs('x² − 9 = 0').join('|') === 'x² − 9 = 0');
 }
 

@@ -2,8 +2,8 @@
 
 Two files — `index.html` (markup + styles) and `app.js` — plus a `fonts/` folder,
 with no build step and no framework. Sign in, name your course, upload a
-PDF (or paste text), and the app turns it into a Duolingo-style learning path: 10-20
-concepts extracted and ordered by prerequisite, each opening a multi-step interactive
+PDF (or paste text), and the app turns it into a Duolingo-style learning path: 4-15
+concepts, as many as the document is worth, extracted and ordered by prerequisite, each opening a multi-step interactive
 lesson grounded in your own document. Courses can be renamed any time, from the card
 in your library or by tapping the title above the path.
 
@@ -379,8 +379,9 @@ stays English.
 
 ## Worksheet mode
 
-The default course-planning prompt asks the model to synthesize 10-20 *topics* from the
-material, in a logical teaching order — the right question for a chapter, the wrong one
+The default course-planning prompt asks the model to synthesize *topics* from the
+material (`lessonCountFor()` sets how many: one per 70 words, from 4 up to the plan's
+limit), in a logical teaching order — the right question for a chapter, the wrong one
 for a worksheet. A page of homework has no topics to extract, it has exercises, and
 asking a topic-synthesizer to plan it produces exactly what a topic-synthesizer should
 produce: some exercises merged into one "concept", others dropped, the rest reordered by
@@ -390,7 +391,7 @@ The upload screen's **"This is a worksheet"** toggle switches to a different pro
 instead of asking the same one to behave differently. `buildWorksheetPlanPrompt()`
 tells the model to list every exercise, in the order it appears, none merged, none
 skipped, none invented — and if the material numbers them, to keep that numbering in the
-name. There is no "10-20" in it, on purpose: the count is whatever the worksheet actually
+name. There is no number in it, on purpose: the count is whatever the worksheet actually
 contains. The server does not overwrite that count to the tier's fixed number the way it
 does for a normal course (`shouldFixCourseSize` in `policy.mjs` — the one place `task`
 changes what a call is allowed to do rather than just what it is billed as). What still

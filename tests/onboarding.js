@@ -71,7 +71,7 @@ const names = [
   'function materialStats', 'function materialShape', 'function assessMaterial',
   'const WORKSHEET_MIN_CHARS', 'function assessWorksheetMaterial',
   'const PLAN_DOMAIN_KIND_RULE', 'function planSchemaAndLanguage',
-  'function buildTopicPlanPrompt', 'function buildWorksheetPlanPrompt',
+  'const WORDS_PER_LESSON', 'const MIN_LESSONS', 'function lessonCountFor', 'function buildTopicPlanPrompt', 'function buildWorksheetPlanPrompt',
   'const ONBOARDING_STORAGE', 'const onboardingKey =',
   'const ONBOARDING_VALUES', 'const ONBOARDING_GOALS', 'const INTERESTS',
   'const STARTER_COURSES', 'function starterPicks', 'function interestSummary',
@@ -149,7 +149,7 @@ for (const n of names) code += '\n' + grab(n) + '\n';
 code += `
 module.exports = {
   assessMaterial, materialStats, materialShape, assessWorksheetMaterial,
-  planSchemaAndLanguage, buildTopicPlanPrompt, buildWorksheetPlanPrompt,
+  planSchemaAndLanguage, buildTopicPlanPrompt, lessonCountFor, buildWorksheetPlanPrompt,
   INTERESTS, ONBOARDING_GOALS, ONBOARDING_VALUES, STARTER_COURSES, ONBOARDING_STEPS, VALUE_STEPS,
   starterPicks, interestSummary,
   primerFor: () => primerFor,
@@ -302,6 +302,13 @@ console.log('\n== worksheet mode ==');
 
   ok('the topic prompt still asks for a range synthesised by the model',
      /10-20 core concepts/.test(topicPrompt));
+  const words = n => Array.from({ length: n }, () => 'word').join(' ');
+  ok('a short document gets fewer lessons, a long one the plan\'s full number',
+     O.lessonCountFor(words(570), 10) === 8 && O.lessonCountFor(words(5000), 10) === 10);
+  ok('and never less than a few', O.lessonCountFor(words(100), 10) === 4 && O.lessonCountFor('', 3) === 3);
+  ok('its prompt names that number, in words the server does not rewrite to the plan\'s',
+     /Choose the 8 concepts/.test(O.buildTopicPlanPrompt(digest, 8))
+     && !/core concepts/.test(O.buildTopicPlanPrompt(digest, 8)));
   ok('the worksheet prompt does not — no count is suggested at all',
      !/10-20/.test(worksheetPrompt) && !/core concepts/.test(worksheetPrompt));
   ok('the worksheet prompt says not to skip, merge or invent',

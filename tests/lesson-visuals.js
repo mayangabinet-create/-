@@ -770,7 +770,8 @@ console.log('\n== a second try after a wrong answer ==');
 
   const prompt = P.buildLessonPrompt({ name: 'x', description: 'y', importance: 'z' }, 'S');
   ok('the prompt asks for a hint on every question', prompt.includes('"hint"'));
-  ok('and for two questions on one idea', /SAME idea in different clothes/.test(prompt));
+  ok('and for questions that make the learner think',
+     /Each gives a NEW situation/.test(prompt) && /No two of quiz, practice and challenge ask the same thing/.test(prompt));
 }
 
 // ---------------------------------------------------------------- the prompt

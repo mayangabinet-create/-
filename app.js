@@ -1004,7 +1004,19 @@ written at all — it is copied from the outline, character for character, in
 whatever language the outline is in, because the app looks it up there.`;
         }
 
-        function buildTopicPlanPrompt(digest) {
+        // How many lessons a document is worth: about one for every 70 words, from
+        // 4 up to what the plan allows. Three pages of notes used to become ten
+        // lessons or more, most of them a sentence long and repeating each other.
+        const WORDS_PER_LESSON = 70;
+        const MIN_LESSONS = 4;
+
+        function lessonCountFor(text, most) {
+            const words = String(text || '').split(/\s+/).filter(w => /\p{L}{2,}/u.test(w)).length;
+            return Math.max(Math.min(MIN_LESSONS, most), Math.min(most, Math.round(words / WORDS_PER_LESSON)));
+        }
+
+        // `count` is set only for a document too short to fill the plan's course.
+        function buildTopicPlanPrompt(digest, count = null) {
             return `Analyse the study material below and extract its key concepts.
 
 The material is a digest of a longer document. Lines in [SQUARE BRACKETS] are
@@ -1025,7 +1037,11 @@ MATERIAL:
 ${digest}
 
 TASK:
-1. Identify 10-20 core concepts a learner must understand from this material.
+${count
+        ? `1. Choose the ${count} concepts a learner must understand from this material. Exactly
+   ${count}: it is short, so join related ideas into one lesson that says something
+   whole, and never make two lessons that teach nearly the same thing.`
+        : `1. Identify 10-20 core concepts a learner must understand from this material.`}
 2. Order them by logical progression — prerequisites first.
 3. Cover the outline. Spread the concepts across the document's parts in rough
    proportion to their share, rather than drawing them all from the parts that
@@ -1145,7 +1161,10 @@ ${planSchemaAndLanguage(`{
             // reads the whole document and spends the budget on the parts that
             // actually carry concepts, spread from first page to last.
             const digest = buildSourceDigest(text, planReadChars(), structure);
-            const extractPrompt = worksheet ? buildWorksheetPlanPrompt(digest) : buildTopicPlanPrompt(digest);
+            const most = planLessonCount();
+            const count = lessonCountFor(text, most);
+            const short = !worksheet && count < most;
+            const extractPrompt = worksheet ? buildWorksheetPlanPrompt(digest) : buildTopicPlanPrompt(digest, short ? count : null);
 
             let firedFirst = false;
             // Grows past 1 as the plan keeps streaming, so the path on screen
@@ -1157,10 +1176,14 @@ ${planSchemaAndLanguage(`{
             // actually finished, not on every network chunk.
             let reportedCount = 0;
             const result = await callAI(extractPrompt, '', {
-                maxTokens: MAX_TOKENS.path, task: worksheet ? 'worksheet' : 'path',
+                maxTokens: MAX_TOKENS.path,
+                // The server rewrites a `path` prompt to the plan's full number of
+                // lessons. `worksheet` is the same call, priced the same, that
+                // leaves the number alone.
+                task: worksheet || short ? 'worksheet' : 'path',
                 stream: true,
                 onProgress: (streamed) => {
-                    pathProgress(streamed);
+                    pathProgress(streamed, short ? count : most);
                     if (!firedFirst && onFirstConcept) {
                         const first = firstPlannedConcept(streamed);
                         if (first) {
@@ -1263,15 +1286,26 @@ ${planSchemaAndLanguage(`{
         function formulaRuns(text) {
             const runs = [];
             for (const m of String(text || '').matchAll(FORMULA_RUN)) {
-                if (FORMULA_SIGN.test(m[0]) && /[0-9A-Za-z]/.test(m[0])) runs.push({ start: m.index, end: m.index + m[0].length });
+                // The hyphen in "ו-B" joins a Hebrew prefix to the word. It is not a minus.
+                const prefix = /^[-–]/.test(m[0]) && /[\u0590-\u05FF]/.test(m.input[m.index - 1] || '') ? 1 : 0;
+                const run = m[0].slice(prefix);
+                if (FORMULA_SIGN.test(run) && /[0-9A-Za-z]/.test(run)) runs.push({ start: m.index + prefix, end: m.index + m[0].length });
             }
             return runs;
         }
 
         const FORMULA_SKIP = 'svg, bdi, .solution [dir="ltr"], script, style, textarea, input';
 
+        // These lines take their direction from their first letter (see the RTL
+        // rules in index.html), so a formula reads left to right. A Hebrew
+        // sentence that happens to open with a Latin letter does not.
+        const OWN_DIRECTION = '.option, .question-text, .concept-text, .feedback-body, .hint-box';
+
         function isolateFormulas(root) {
             if (!root || !isRTL()) return;
+            root.querySelectorAll(OWN_DIRECTION).forEach(el => {
+                el.classList.toggle('reads-rtl', writingDir(el.textContent) === 'rtl');
+            });
             const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
             const nodes = [];
             for (let n = walker.nextNode(); n; n = walker.nextNode()) {
@@ -1367,7 +1401,7 @@ ${planSchemaAndLanguage(`{
         // lists and a multiple-choice question.
         const KIND_PLAYBOOK = {
             geometry: 'shape (draw the figure, and give real "sides" so it is drawn to scale), formula, hotspot questions on the figure, numeric answers, and a slider when one measurement drives another.',
-            quantity: 'formula with every symbol explained, equation worked line by line, slider to show what depends on what, numberline for thresholds and ranges, plot/bar/pie for magnitudes — and numeric questions, not multiple choice.',
+            quantity: 'formula with every symbol explained, equation worked line by line, slider to show what depends on what, numberline for thresholds and ranges, plot/bar/pie for magnitudes — and numeric questions where the material itself calculates.',
             process: 'flow for a one-way sequence, cycle when it returns to its start, and order questions.',
             timeline: 'timeline, plus order questions over the same events.',
             comparison: 'compare or venn, a table of the differing fields, and categorize questions.',
@@ -1456,24 +1490,23 @@ ${planSchemaAndLanguage(`{
             return `Principles:
 - Each card = ONE idea: a short heading, a figure, and ONE sentence under 20
   words. The figure teaches; the sentence says what to see in it.
-- Pitch it to the learner described below; if nobody is described, to a
-  serious adult new to this topic. Direct and exact: no exclamation marks, no
-  praise, no "let's dive in", no cartoon analogies.
-- SHOW, don't only tell: draw a shape, a quantity, a sequence or a comparison;
-  work a rule or a calculation step by step as an "equation".
-- Distractors must be mistakes a real learner would make.
-- Vary where the correct answer sits.
+- Pitch it to the learner described below, or a serious adult new to this. Direct and exact: no exclamation marks,
+  praise or cartoon analogies.
+- SHOW: draw a shape, a quantity, a sequence or a comparison; work a
+  calculation step by step as an "equation".
+- No two of quiz, practice and challenge ask the same thing.
+- Distractors must be mistakes a real learner would make. Vary where the correct
+  answer sits.
 - Explanations must match the arithmetic shown: check every sign, sum and size.
 - Every question has exactly ONE defensible answer. Solve it yourself before
   writing it, then check each wrong option is really wrong: a partial
   factorisation is still a factorisation, so ask for the "fully factorised"
   form.
-- A hook is a puzzle, a surprise or a situation the learner cares about — not
-  the lesson's own question stated plainly.
+- A hook is a puzzle, a surprise or a situation they care about.
 
 VISUALS — one on every card, and on the hook, worked example, summary or a
-question where it helps, in the "visual" field. Never invent a type not on
-this list — it is discarded.
+question where it helps, in the "visual" field. Any type not on
+this list is discarded.
 
 ${visualCatalogue()}
 
@@ -1532,7 +1565,7 @@ ${lessonQuestionTypes()}`;
             const domain = String(concept.domain || '').trim().toLowerCase();
             const toolkit = standalone ? lessonDomainToolkit(domain) : '';
 
-            return `You are an expert tutor building an interactive lesson — short steps, each one something the learner does or checks — about: "${concept.name}"
+            return `You are an expert tutor writing an interactive lesson about: "${concept.name}"
 
 Description: ${concept.description}
 Why it matters: ${concept.importance}
@@ -1540,14 +1573,14 @@ Why it matters: ${concept.importance}
 Teach and test only this concept: other rules in the material have lessons of
 their own, and a question that needs one cannot be answered here.
 ${others?.before?.length ? `Already taught, may be used: ${others.before.join('; ')}\n` : ''}${others?.after?.length ? `Taught later, never needed or tested here: ${others.after.join('; ')}\n` : ''}${excerpt ? `
-SOURCE MATERIAL — this is the passage from the learner's own document where this concept appears:
+SOURCE MATERIAL, from the learner's own document:
 """
 ${excerpt}
 """
 
 GROUNDING RULES (these override everything else):
 - Every fact, number, date, name, definition and example must come from the SOURCE MATERIAL above.
-- Quiz questions must be answerable from it alone; wrong options are plausible misreadings of it.
+- Questions must be answerable by reasoning from it alone; wrong options are plausible misreadings of it.
 - Use its figures and rules exactly. Where it is thin, teach less rather than invent.
 - Any [COURSE MATERIAL] above is background, never a source of facts or quiz answers.
 ` : ''}
@@ -1563,7 +1596,7 @@ ${standalone ? `${lessonQuestionTypes()}
 
 {
   "hook": { "text": "Why this matters, in ONE sentence: where it is used, tested or needed.", "visual": "The figure that shows it at a glance, or null" },
-  "prediction": { "question": "A real question, asked before it is taught, that can be reasoned out. Not graded.", "options": ["A","B","C"] },
+  "prediction": { "question": "A what-if or a why, asked before it is taught, that can be reasoned out. Not graded.", "options": ["A","B","C"] },
   "explore": {
     "instruction": "What to DO — drag it, tap it, uncover it",
     "visual": { "…": "a touchable spec: slider, reveal, or a figure with parts" },
@@ -1575,7 +1608,7 @@ ${standalone ? `${lessonQuestionTypes()}
     "steps": [ { "action": "Next line of working: the maths alone where there is maths", "why": "Why, in under 8 words" } ]
   },
   "practice": {
-    "problem": "A similar one for them to solve", "hint": "Revealed on request",
+    "problem": "A new case for them to solve", "hint": "Revealed on request",
     "solution": ["Full working, one short line each"],
     "options": ["A","B","C","D"], "correct": 0,
     "feedback": { "correct": "Why this is right", "incorrect": "The common mistake, and why" }
@@ -1591,32 +1624,32 @@ ${standalone ? `${lessonQuestionTypes()}
   "memoryCheck": { "prompt": "An exam-style open question: explain, apply or compare, in their own words." }
 }
 
-Quantities: 2-3 cards. 3-4 steps in workedExample. 4 quiz questions.
-Quiz question 1 follows card 1 and question 2 follows card 2: each uses only
-the cards before it. No question mentions a card.
+Quantities: 2-3 cards. 4 quiz questions. workedExample has 3-4 steps, and is null
+unless there is real working to show; never a retelling of the cards.
+Quiz questions 1 and 2 follow cards 1 and 2, using only the cards before them.
+No question mentions a card, or asks what one says. Each gives a NEW situation
+to reason about; the material holds the rule, the situation is yours:
+1-2: a case (a person, a measurement, an object): what is it, what follows?
+3: something changes, is blocked or is missing: what happens, and why?
+4: someone claims something wrong: where is the error?
+Options carry the reason ("rises, because …"). If the material teaches a
+calculation, these are problems to solve (numeric); if not, never arithmetic.
 Every card carries a visual, no two the same type, unless any figure would
-mislead. Choose each question's type for what it tests, not for variety; where
-the material is quantitative, make the learner work it out (numeric).
+mislead.
 "correct" is a 0-based index.
 
 Exercises in the SOURCE MATERIAL are the learner's to solve: practise on new
 ones like them, never print their answers, unless the concept above is one;
 then solve it as the worked example.
 
-"explore" comes BEFORE the explanation and matters most: the learner does
-something, sees what happens, and is told why afterwards. Its "visual" must be
-touchable: a slider (it moves ONE variable), reveal cards, a figure with parts
-to tap. Most concepts have nothing to touch: omit it then.
-
-"hint" is shown only after a wrong answer, for a second try: point at the
-mistake, never give the answer.
+"explore" comes BEFORE the explanation: the learner does something and sees what
+happens. Its "visual" is touchable: a slider (moves ONE variable), reveal cards,
+a figure with parts to tap. Most concepts have nothing to touch: omit it then.
 
 "whyWrong" (choice, blank and mistake questions): one short line per option
 naming the misunderstanding that leads to it, spoken to the learner in the
 lesson's language, not that they were wrong; "" for the right one.
 
-Two quiz questions test the SAME idea in different clothes: other numbers or
-context.
 
 Every explanation, whyWrong line, hint and step is ONE short sentence.
 ${languageRule()}`;
@@ -2155,9 +2188,8 @@ ${String(excerpt || '').slice(0, VERIFY_EXCERPT_CHARS)}
 
         // The course plan is a list, so its progress is a count: concepts are
         // the one thing being produced and the tier says how many are coming.
-        function pathProgress(text) {
+        function pathProgress(text, target = planLessonCount()) {
             const found = (text.match(/"name"\s*:/g) || []).length;
-            const target = planLessonCount();
             if (!found) return showProgress('Reading your material', 0.02);
             showProgress(found === 1 ? 'Found 1 concept' : `Found ${found} concepts`, found / target);
         }
@@ -2864,7 +2896,7 @@ ${String(excerpt || '').slice(0, VERIFY_EXCERPT_CHARS)}
                 return {
                     code: 'too-short',
                     title: "There isn't enough here to teach",
-                    detail: `This has about ${st.realWords} words. A course needs 10-20 concepts, `
+                    detail: `This has about ${st.realWords} words. A course needs several ideas, `
                         + `and they have to come from somewhere — a few hundred words at minimum.`,
                     fix: 'Try a fuller document, or paste more of the text.',
                     stats: st,

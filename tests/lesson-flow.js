@@ -26,6 +26,11 @@ const src = fs.readFileSync(process.argv[2] || path.join(__dirname, '..', 'app.j
 
 // Grab a top-level `function name(...) {...}` or `const NAME = ...;` by matching braces.
 function grab(decl) {
+  // Its body compares against bare brackets, so it is cut at its closing line.
+  if (decl === 'function extractJSON') {
+    const at = src.indexOf(decl), end = '\n        }\n';
+    return src.slice(at, src.indexOf(end, at) + end.length);
+  }
   const idx = src.indexOf(decl);
   if (idx < 0) throw new Error('not found: ' + decl);
 
@@ -66,9 +71,10 @@ const names = [
   'const LESSON_PARTS', 'function lessonProgress', 'function pathProgress',
   'const PLAN_LIMITS', 'function planLessonCount',
   'const prefetching =', 'function monthlyLessonsLeft', 'function prefetchLesson',
-  'function shuffle', 'function reshuffleOptions',
+  'function fileLesson', 'function shuffle', 'function reshuffleOptions',
   'function interleavedCount', 'function buildLessonSteps',
-  'function openingLesson', 'function openingIsWorthShowing',
+  'function openingLesson', 'const OPENING_PARTS', 'function openingMark', 'function streamedOpening',
+  'function extractJSON', 'function openingIsWorthShowing',
   'function pickWarmUp', 'function nudgeReviewSooner',
 ];
 
@@ -84,10 +90,13 @@ let currentUser = { id: 'u1' };
 let entitlement = { planKey: 'max' };
 let usage = { loaded: true, lessonsMonth: 0 };
 let saved = 0;
+let savedTo = [];
 let generated = [];
 let lastProgress = null;
 
-function saveProgress() { saved++; }
+function saveProgress(entries = progress, courseId = activeCourseId) {
+  saved++; savedTo.push({ courseId, indexes: Object.keys(entries) });
+}
 function showProgress(detail, fraction = null) { lastProgress = { detail, fraction }; }
 // Stands in for the real generator: records what it was asked for and hands
 // back a lesson, so the guards above it are what is under test.
@@ -104,22 +113,25 @@ module.exports = {
   monthlyLessonsLeft, prefetchLesson, prefetching,
   reshuffleOptions, pickWarmUp, nudgeReviewSooner,
   setSource: t => { activeSourceText = t; },
-  interleavedCount, buildLessonSteps, openingLesson, openingIsWorthShowing,
+  interleavedCount, buildLessonSteps, openingLesson, openingMark, streamedOpening, openingIsWorthShowing,
   read: () => lastProgress,
   generated: () => generated,
   saves: () => saved,
+  savedTo: () => savedTo,
   reset: (state = {}) => {
     courseData = state.courseData ?? { concepts: [] };
     progress = state.progress ?? {};
     entitlement = 'entitlement' in state ? state.entitlement : { planKey: 'max' };
     usage = state.usage ?? { loaded: true, lessonsMonth: 0 };
     currentUser = 'currentUser' in state ? state.currentUser : { id: 'u1' };
-    activeCourseId = state.activeCourseId ?? 'course-1';
+    activeCourseId = 'activeCourseId' in state ? state.activeCourseId : 'course-1';
     activeSourceText = state.activeSourceText ?? 'the document this course was built from';
     navigator.onLine = state.online ?? true;
-    generated = []; saved = 0; lastProgress = null;
+    generated = []; saved = 0; savedTo = []; lastProgress = null;
     prefetching.clear();
   },
+  // What opening a course does: its own id, its own document, its own progress.
+  openCourse: (id, text) => { activeCourseId = id; activeSourceText = text; progress = {}; },
   setCourseId: id => { activeCourseId = id; },
   progressRow: i => progress[i],
 };
@@ -199,7 +211,7 @@ console.log('\n== the course plan, as it arrives ==');
   P.reset({ entitlement: { planKey: 'max' } });
   P.pathProgress('{"courseName":"x","concepts":[');
   ok('nothing found yet is not a count of zero',
-     P.read().detail === 'Reading the whole document');
+     P.read().detail === 'Reading your material');
 
   P.pathProgress('{"concepts":[{"id":1,"name":"A"},{"id":2,"name":"B"}');
   ok('two concepts are two concepts', P.read().detail === 'Found 2 concepts');
@@ -262,18 +274,20 @@ console.log('\n== spending a lesson before it is asked for ==');
 console.log('\n== a course switched away from mid-flight ==');
 {
   (async () => {
+    await new Promise(r => setTimeout(r));   // let the lessons started above land first
     P.reset({ courseData: { concepts: concepts(5) } });
     P.prefetchLesson(1);
     // The learner opens a different course before the lesson lands. Storing it
-    // now would file this course's lesson 1 as that one's lesson 1. Opening a
-    // course swaps both its id and the document it was built from, so a test
-    // that moved only the id would no longer be testing a course switch.
-    P.setCourseId('course-2');
-    P.setSource('a different course\'s document');
+    // in the open course would file this course's lesson 1 as that one's.
+    P.openCourse('course-2', 'a different course\'s document');
     await Promise.resolve(); await Promise.resolve();
-    ok('a lesson that lands after the switch is discarded',
+    ok('a lesson that lands after the switch stays out of the open course',
        P.progressRow(1) === undefined);
-    ok('and nothing was saved for it', P.saves() === 0);
+    // It has been paid for out of the month's lessons, so it is kept, but for
+    // the course it was written for and only that one lesson.
+    ok('and is saved to the course it was written for',
+       JSON.stringify(P.savedTo()) === JSON.stringify([{ courseId: 'course-1', indexes: ['1'] }]),
+       JSON.stringify(P.savedTo()));
 
     // Lesson 1 is started while its course is still being planned, so there is
     // no course id yet to capture — the id arrives later, when the course is
@@ -289,13 +303,13 @@ console.log('\n== a course switched away from mid-flight ==');
 
     // The build failed and put the previous document back. That lesson was
     // grounded in material this account is no longer looking at.
-    P.reset({ courseData: { concepts: concepts(5) },
+    P.reset({ courseData: { concepts: concepts(5) }, activeCourseId: null,
               activeSourceText: 'the document being built right now' });
     P.prefetchLesson(0);
-    P.setSource('the document that was open before the failed build');
+    P.openCourse('course-before', 'the document that was open before the failed build');
     await Promise.resolve(); await Promise.resolve();
     ok('a lesson from a build that failed is discarded',
-       P.progressRow(0) === undefined);
+       P.progressRow(0) === undefined && P.saves() === 0);
 
     // ------------------------------------------------------- the warm-up
     console.log('\n== one question from an earlier lesson ==');
@@ -498,25 +512,52 @@ console.log('\n== a course switched away from mid-flight ==');
       }
       ok('the opening is always an exact prefix of the finished lesson', prefixHolds, counterExample);
 
-      // The cards are the specific thing that must not appear early, however
-      // many of them have already streamed in.
+      // Past the first card a question may be spliced in, so that is where it stops.
       const withCards = P.openingLesson(lesson(5, 5, { prediction: { question: 'p' } }));
-      ok('cards are held back even once they have arrived', withCards.cards.length === 0);
-      ok('and so is the quiz that would be spliced around them', withCards.quiz.length === 0);
-      ok('the opening carries only what comes before the cards',
-         shape(P.buildLessonSteps(withCards)) === 'hook prediction');
+      ok('the opening stops at the first card, however many have arrived', withCards.cards.length === 1);
+      ok('and shows no question before the quiz has been checked', withCards.quiz.length === 0);
+      ok('in the order the lesson has them',
+         shape(P.buildLessonSteps(withCards)) === 'hook prediction card0');
+      ok('a quotation not yet looked up in the document is held back',
+         P.openingLesson({ hook: { text: 'h' }, cards: [{ idea: 'a', source: 'made up' }] }).cards[0].source === null);
 
-      // Opening on a hook alone means one screen and a Continue, which lands
-      // the learner on the waiting step at once — worse than having waited.
-      ok('a hook on its own is not worth opening early',
-         !P.openingIsWorthShowing({ hook: { text: 'h' } }));
-      ok('nor is a lesson with no hook yet',
+      ok('a hook is enough to open on', P.openingIsWorthShowing({ hook: { text: 'h' } }));
+      ok('a lesson with no hook yet is not',
          !P.openingIsWorthShowing({ prediction: { question: 'p' } }));
-      ok('a hook and a prediction is enough',
-         P.openingIsWorthShowing({ hook: { text: 'h' }, prediction: { question: 'p' } }));
-      ok('a hook and an explore step is enough',
-         P.openingIsWorthShowing({ hook: { text: 'h' }, explore: { insight: 'e' } }));
       ok('nothing at all is not', !P.openingIsWorthShowing(null) && !P.openingIsWorthShowing({}));
+
+      // The same lesson, read one character at a time the way a stream brings it.
+      const whole = JSON.stringify({
+        hook: { text: 'Why "cards": matter', visual: { type: 'flow', steps: ['a', 'b'] } },
+        prediction: { question: 'p', options: ['1', '2'] },
+        explore: { instruction: 'drag', insight: 'e' },
+        cards: [{ idea: 'one', text: 'first' }, { idea: 'two', text: 'second' }],
+        workedExample: { problem: 'w' }, quiz: [{ text: 'q' }],
+      }, null, 1);
+      const final = P.buildLessonSteps(JSON.parse(whole));
+      const seen = [];
+      let honest = true, marks = 0, mark = '';
+      for (let i = 1; i <= whole.length; i++) {
+        const text = whole.slice(0, i);
+        const m = P.openingMark(text);
+        if (m !== mark) { marks++; mark = m; }
+        const opening = P.streamedOpening(text);
+        if (!opening) continue;
+        const now = P.buildLessonSteps(opening);
+        const view = shape(now);
+        if (view !== seen[seen.length - 1]) seen.push(view);
+        // Every part shown is the finished part, never half of one.
+        const parts = JSON.parse(whole);
+        for (const k of ['hook', 'prediction', 'explore'])
+          if (opening[k] && JSON.stringify(opening[k]) !== JSON.stringify(parts[k])) honest = false;
+        if (opening.cards[0] && opening.cards[0].text !== 'first') honest = false;
+        if (view !== shape(final.slice(0, now.length))) honest = false;
+      }
+      ok('a streaming lesson grows part by part',
+         seen.join(' | ') === 'hook | hook prediction | hook prediction explore | hook prediction explore card0',
+         seen.join(' | '));
+      ok('and never shows half a part', honest);
+      ok('it is parsed once per part, not once per chunk', marks <= 8, String(marks));
     }
 
     console.log(`\n${pass} passed, ${fail} failed\n`);

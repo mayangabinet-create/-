@@ -41,6 +41,13 @@ course could always test what you learned last week; it kept it behind a banner 
 tab of its own, which is a place you go when you have decided to revise. Almost nobody
 decides to revise.
 
+**A card is a figure with a sentence, not a paragraph.** A heading, a diagram, and one
+sentence under twenty words that says what to see in it; the learner's own document is one
+tap away under *From your document*. The prompt asks for a figure on every card, and no
+two of the same type in a lesson. The screen around it carries only a close button, a
+progress bar and the question button, and the way forward is always the same full-width
+button at the bottom.
+
 **The cards are broken up by the questions about them.** Three or four explanation
 cards in a row was the one place a lesson still read like a page rather than something
 you do: Continue, Continue, Continue, and only then any question about whether it
@@ -414,10 +421,9 @@ Every tab is a full screen, routed through one `setScreen()` call so nothing is
 ever left showing underneath something else.
 
 - **Home** — the upload/paste screen, or the learning path once a course is open.
-  Above the upload area sits a banner into a hand-written demo lesson — the real
-  step engine, a real quiz, zero AI cost and nothing saved — so a first-time
-  visitor sees what a lesson actually feels like before spending a minute on
-  an upload.
+  The upload box comes first; course name, level, exam type and the worksheet
+  switch all have a default and wait under *Options*. Below them a link opens a
+  hand-written demo lesson: the real step engine, zero AI cost, nothing saved.
 - **Courses** — your library. The count shows both limits that exist: how many
   courses you may keep, and how many you may build this month.
 - **Review** — what's due across *every* course, not just the open one, with the
@@ -445,11 +451,10 @@ over*. The answer costs six screens and is said once.
 
 **What the app does**, one promise per screen rather than a feature list read top to
 bottom in one glance: it teaches your material and not a syllabus, then its lessons
-are done rather than read, then it brings things back before you forget them. Each
-gets the same weight a lesson card gets and the same Continue button the questions
-after it already use — `ONBOARDING_VALUES` is the list, `VALUE_STEPS` turns it into
-one step per entry, and only the first carries the overall pitch as a kicker line
-above it, since it is the promise that needs the least room. Then **what are you
+are done rather than read, then it brings things back before you forget them. Each is a
+title, one line and a picture, with the same Continue button the questions after it
+use: `ONBOARDING_VALUES` is the list, `VALUE_STEPS` turns it into one step per entry.
+Then **what are you
 learning for** — an exam, work, curiosity, teaching someone else — and **what are
 you interested in**, a grid of seven subjects, as many as you like.
 
@@ -460,8 +465,8 @@ through — planned, written, cached, counted against the month's quota like any
 and theirs to rename or delete. Six of them ship in `app.js`, one per interest, and
 `tests/onboarding.js` runs every one through `assessMaterial()`, the same gate an
 upload passes: a starter the app refuses would greet a new account with "this doesn't
-read like study material" about a document the app wrote itself. "I'd rather upload my
-own material" is on the same screen, and Skip is in the top bar throughout.
+read like study material" about a document the app wrote itself. "Upload my own
+instead" is on the same screen, and Skip is in the top bar throughout.
 
 **Or any subject at all.** Six starters cannot cover what someone actually wants, so
 the same screen takes a typed subject — *Roman roads*, *options trading*, *sourdough* —
@@ -538,8 +543,8 @@ or a duration — if a literal would appear twice, it becomes a token instead.
 - **Colour.** Six hues, each with a job, and nothing decorative. Green is the
   product: progress, and the primary action. Blue explains — diagrams, links, the
   focus ring. Gold marks the one node on the path you are meant to tap next. Amber
-  warns and marks a review as due. Red destroys or fails. Violet marks an analogy — a
-  deliberate aside from the main explanation, not new fact. Every
+  warns and marks a review as due. Red destroys or fails. Violet is the second
+  side of a comparison, next to blue. Every
   `--*-text` value clears 4.5:1 on the surface it is paired with, and every fill
   clears 4.5:1 under white label text.
 - **Dark theme** is the same token names with a second set of values, switched by
@@ -908,28 +913,39 @@ half-written lesson parses into whatever finished arriving. The learner reads th
 makes a prediction and touches the explore widget — a minute or so — while the rest is
 still being written behind them.
 
+The opening goes up on its **first finished part**, the hook, and grows: `openingMark()`
+notices each time another part has finished streaming, `streamedOpening()` parses what is
+there, and `openPartialLesson()` adds the prediction, the explore step and the first card
+to the lesson already on screen. A lesson that is being prefetched keeps its latest draft
+on the promise, so tapping it opens it at once instead of waiting for the end. With a
+model writing at a fixed 250 characters a second, a new lesson opens after 2.8 seconds
+instead of 4.5, and one tapped while half prefetched opens immediately instead of after
+the whole rest.
+
 What makes this safe rather than merely fast is that **the opening is an exact prefix of
-the finished lesson**. `openingLesson()` keeps the hook, the prediction and the explore
-step and drops everything after them — cards included, and especially cards. The lesson
-interleaves part of the quiz between the cards, and `interleavedCount()` cannot know how
-many until the whole quiz has arrived; a card rendered early would have questions spliced
-in around it once it did. Holding the cards back means every step the learner has already
-walked through is exactly the step the finished lesson would have given them, so
-`applyFinishedLesson()` swaps the real lesson in underneath at whatever step they reached,
-carrying their answers across and redrawing nothing. `tests/lesson-flow.js` checks that
-prefix property across eighty lesson shapes rather than trusting the argument.
+the finished lesson**. `openingLesson()` keeps the hook, the prediction, the explore step
+and the first card, and drops everything after. The lesson interleaves part of the quiz
+between the cards, and `interleavedCount()` cannot know how many until the whole quiz has
+arrived; a second card rendered early would have questions spliced in before it once it
+did. So every step the learner has already walked through is exactly the step the finished
+lesson would have given them, and `swapLesson()` puts each longer version in underneath
+at whatever step they reached, carrying their answers across and redrawing nothing.
+`tests/lesson-flow.js` checks that prefix property across eighty lesson shapes, and streams
+a lesson one character at a time to check that no half-written part is ever shown.
 
-A learner who outruns the model lands on a `writing` step, which clears itself. It should
-be rare: the opening takes about a minute to work through and the rest of a lesson takes
-one to two to write. Nothing partial is ever saved to `progress` — a half-written lesson
-filed as a lesson would come back from cache with everything after `explore` missing for
-good — and the XP total and step count stay hidden until the quiz has landed, because
-both are unknowable before then and a number that changes under the learner is worse than
-no number.
+A learner who outruns the model lands on a `writing` step, which clears itself. Nothing
+partial is ever saved to `progress`: a half-written lesson filed as a lesson would come
+back from cache with the rest missing for good.
 
-`tests/lesson-flow.js` covers the guards, the SSE scanner on every chunk boundary, the
-progress readers, and the prefix property above; `tests/ai-proxy-policy.mjs` covers the
-server half of the stream.
+**Less to write is less to wait for.** The plan no longer asks for ids and examples nothing
+used, and a lesson no longer writes its own title, length, analogies and "real world" lines.
+
+**A scan is read by several workers.** `ocrPdfPages()` runs up to three Tesseract workers,
+one per two cores and one alone on a device short of memory, and puts the pages back in
+order. Eight pages on four cores went from 28 seconds to 19.
+
+`tests/lesson-flow.js` also covers the guards, the SSE scanner on every chunk boundary and
+the progress readers; `tests/ai-proxy-policy.mjs` covers the server half of the stream.
 
 **A connection a phone drops silently is not a connection that errors.** Production logs
 showed `ai-proxy` repeatedly hitting "connection closed before message completed" —
@@ -1041,19 +1057,17 @@ The prompt's tone moved with it. It used to ask for "a lesson in the style of
 Duolingo and Brilliant" that opened on "a surprising fact"; most people who upload
 their own document have a deadline, not a whim. Now: write like a tutor talking to an
 adult, direct and exact, with no exclamation marks, no praise and no cartoon
-analogies. The hook is *why this matters*, the prediction is a real question asked
-before the explanation (the pretesting effect, which is why it survives), an analogy
-only appears when it clarifies, `explore` is omitted for most concepts, and the
+analogies. The hook is why this matters, the prediction is a real question asked
+before the explanation (the pretesting effect, which is why it survives), `explore` is omitted for most concepts, and the
 memory check is an exam-style open question marked by an examiner rather than
-"gently evaluated". The step labels say the same: *Why this matters*, *Before you
-read it*, *In your own words*.
+"gently evaluated".
 
 **Where a card comes from.** Each card may carry `source`, words the model says it
 copied from the learner's document. `keepVerbatimSources()` looks the quotation up in
 the stored text, forgiving case, spacing, quote marks, dashes and niqqud and nothing
 else, and drops it if it is not there. A citation that cannot be found is worse than
 none, because it is the one line on a card that claims to need no trust. A card shows
-it as *From your document: "…"*.
+it under *From your document*.
 
 **Asking a question mid-lesson.** The question-mark button in the lesson's top bar
 opens a panel that answers one question about the step on screen, grounded in the
@@ -1065,61 +1079,49 @@ work to the server (free, Haiku, 8,000 characters with the material last, since 
 cap cuts the tail), carries the last two exchanges for a follow-up, and starts fresh
 with every lesson. The demo lesson has no button, because no account is behind it.
 
-## Taught at a board, practised on paper
+## Worked step by step, practised on paper
 
 The app is for learning a topic well enough to sit down with a workbook and a pen,
 and then for practising with it beside you. Two things follow from that.
 
-**A solution is drawn, not displayed.** The worked example, the practice problem's
-working and every exercise on a practice sheet go on *the board* (`renderBoard`,
-`boardController`): graph paper in the light theme, a chalkboard in the dark one. The
-exercise is written large at the top. Each tap plays one step: a big hand-drawn arrow
-sweeps across the board from the previous expression, the reason is written above
-the arrow, and then the next expression is written, with a pen tip riding the edge of
-the writing (a `clip-path` reveal in the text's own direction, left to right for a
-formula and right to left for Hebrew). The expressions alternate sides so the arrows
-cross the board, and the answer is underlined last. Arrows are measured from where
-the two expressions actually landed (`arrowPath`) and re-measured when the board
-resizes. Every step is in the DOM from the start, hidden; showing one starts its CSS
-animation, so the sequencing is CSS delays, not timers. Under
-`prefers-reduced-motion` and after "Show all", everything simply appears. The board's
-classes are prefixed `bd-` because the `flow` figure already owns `.flow-arrow`, which
-once turned every board arrow grey. Card and hook text appear word by word, and every
-SVG figure is drawn through one gentle displacement filter (`#sketchy`, applied as
-`<g filter>` inside the SVG by `sketchSvg()`, which Safari renders reliably) so ruled
-lines look drawn.
+**A solution arrives one line at a time.** The worked example, the practice problem's
+working, every "equation" figure and every exercise on a practice sheet go through
+`renderSolution()` and `solutionController()`. The exercise is large at the top; each tap
+brings in what was done and then the result, with the numbers and letters that are new in
+it coloured (`markChanges()`), and the answer is framed last. A figure plays itself, one
+line a second, and keeps its full height from the start so the text under it does not
+move; a tap shows the rest. Every line is in the DOM from the start, hidden, and under
+`prefers-reduced-motion` a figure simply appears whole. This used to be a teacher's board
+with graph paper, handwriting and drawn arrows. It looked like a notebook, and the effects
+drew more attention than the working.
 
-The handwriting is two faces, both SIL OFL with their licences in `fonts/`: **Gveret
-Levin** for Hebrew and **Caveat** for Latin, digits and symbols. Gveret Levin's own
-digits are too close to Hebrew letters for working (its 9 reads as פ), so it is given
-only the Hebrew range. Options, questions and explanations in a right-to-left lesson are
+Options, questions and explanations in a right-to-left lesson are
 laid out with `unicode-bidi: plaintext`, which is what stops an option that is all
 formula from showing `4(x − 3)` as `(x − 3)4`. A formula *inside* a Hebrew sentence,
 or in a figure's right-to-left list, needs more than that: `isolateFormulas()` watches
 the lesson screen and the preview (a `MutationObserver`) and wraps every run that looks
 like a formula (Latin, digits, brackets and operators, holding at least one bracket or
 operator) in `<bdi dir="ltr">`, with no-break spaces so it never splits across lines.
-SVG text and the board are left alone. `inkWords()` keeps a formula as one word, since
-three separately isolated pieces of `3(x + 4)` would come out in reverse.
+SVG text and worked solutions are left alone, since each of their lines already has its
+own direction.
 
-**Practice is on paper.** The lesson's practice problem goes on the board with "Solve it
-in your notebook first": a hint writes the next line of its `solution` and no more, the
-options appear only when the learner says they have an answer, and after grading the
-rest of the working can be written out. A lesson written before `solution` existed
-shows its old hint instead.
+**Your turn.** The lesson's practice problem shows its options right away, with a hint
+that writes the next line of its `solution` and no more. After grading, the rest of the
+working can be shown. A lesson written before `solution` existed shows its old hint
+instead.
 
-**More exercises like this.** The lesson-complete screen, and the path preview of any
+**Practice on paper.** The lesson-complete screen, and the path preview of any
 finished lesson ("Practice on paper"), open a practice sheet: six exercises of the kind
 the lesson taught, easy to exam level, each with its full working and why-notes. One at
 a time: solve in the notebook, take a hint (next line) or the whole solution, then mark
-it *right*, *a mistake* or *couldn't solve it*. Anything short of right brings the
+it *Got it*, *Slipped* or *Stuck*. Anything short of right brings the
 lesson's review forward (`nudgeReviewSooner`). The sheet prints, problems with room to
 work and the answers with their working on a separate page. It is written by one
 `lesson`-sized call, so **it counts as one lesson against the month's quota**, and is
 kept on the lesson (`lesson.practiceSheet`) so reopening it is free. Exercises with a
 numeric answer get the same blind check a lesson does, and one the second reader
-disagrees with is removed. `tests/teaching-board.js` covers the board, the controller,
-the sketch wrapper and the sheet's normalisation.
+disagrees with is removed. `tests/worked-solution.js` covers the solution, the
+controller and the sheet's normalisation.
 
 ## Checking a lesson's answers
 
@@ -1472,6 +1474,13 @@ the button is drawn, which is why the address is duplicated in both places —
   policy rewritten. A cookieless counter (Plausible, Umami) would skip the banner and
   most of the policy rewrite. **Decide which before wiring anything** — shipping GA
   while the privacy policy denies it is worse than having no analytics at all.
+- **Confirmation emails need custom SMTP.** Email confirmation is on, and Supabase's
+  built-in mailer [only delivers to members of the project's
+  team](https://supabase.com/docs/guides/auth/auth-smtp), a few an hour. Everyone else
+  cannot finish signing up, or reset a password, until Authentication → SMTP points at a
+  mail service (Resend, Brevo, ...). Authentication → URL Configuration must also list
+  the site's address, or the link in the email leads elsewhere. Neither can be set from
+  this repo.
 - **Leaked password protection is off.** Supabase Auth can reject a password found in
   a known breach (checked against HaveIBeenPwned) and it is not turned on for this
   project. It is a toggle in the dashboard — Authentication → Providers → Email — not

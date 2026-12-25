@@ -195,6 +195,15 @@ console.log('\n== CSP still allow-lists every inline script ==');
         ok(`the ${kind} starting "${body.trim().slice(0, 28).replace(/\s+/g, ' ')}…" is allow-listed`,
            csp.includes(hash), `computed ${hash}`);
     }
+    // pdf.js and Tesseract come from a CDN, and a browser will not start a
+    // Worker straight from another origin: both start it from a blob: URL.
+    // Without this, scanned documents fail outright.
+    for (const directive of ['worker-src', 'child-src']) {
+        const value = csp.split(';').map(d => d.trim()).find(d => d.startsWith(directive + ' ')) || '';
+        ok(`${directive} lets the PDF and OCR workers start`, value.split(/\s+/).includes('blob:'), value);
+    }
+    ok('and Tesseract is told to start its worker that way',
+       !/workerBlobURL:\s*false/.test(read('app.js')));
 }
 
 console.log('\n== the dot stays flat, and stays where it belongs ==');

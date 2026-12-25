@@ -25,7 +25,7 @@ function grab(decl) {
   const idx = src.indexOf(decl);
   if (idx < 0) throw new Error('not found: ' + decl);
 
-  if (decl.startsWith('function')) {
+  if (/^(async )?function/.test(decl)) {
     let i = src.indexOf('{', idx), depth = 0;
     for (; i < src.length; i++) {
       if (src[i] === '{') depth++;
@@ -54,6 +54,7 @@ const names = [
   'const MAX_OCR_PAGES',
   'const OCR_MIN_CONFIDENCE',
   'function pagesToText',
+  'async function eachPage', 'function ocrWorkerCount',
   'function looksScanned',
   'function ocrLinesToLines',
   'function scanNoticeBody',
@@ -95,6 +96,8 @@ const CHUNK_OVERLAP = 150;
 const MAX_SOURCE_CHARS = 600000;
 let entitlement = null;
 let currentUser = null;
+let navigator = {};
+function setDevice(d){ navigator = d; }
 const PLAN_LIMITS = ${JSON.stringify({
   trial: { readChars: 20000, excerptChars: 6000 },
   basic: { readChars: 20000, excerptChars: 6000 },
@@ -109,7 +112,7 @@ function setUser(email){ currentUser = email ? { email } : null; }
 for (const n of names) code += '\n' + grab(n) + '\n';
 code += `
 module.exports = { pageItemsToLines, stripRepeatedFurniture, linesToParagraphs,
-  pagesToText, looksScanned, ocrLinesToLines, scanNoticeBody, MAX_OCR_PAGES,
+  pagesToText, eachPage, ocrWorkerCount, setDevice, looksScanned, ocrLinesToLines, scanNoticeBody, MAX_OCR_PAGES,
   splitBlocks, chunkText, tokenize, retrievalTokens, retrieveExcerpt, sectionSource, looksLikeHeading,
   readBundle, bundleStructure, locateSections,
   canDebugPlan, setUser, DEBUG_PLAN_EMAIL,
@@ -893,8 +896,37 @@ console.log('\n== deciding a PDF is a scan ==');
   ok('one page reads as a page', P.scanNoticeBody(1, 1).includes('All 1 page can'), P.scanNoticeBody(1, 1));
 }
 
-console.log(`\n${pass} passed, ${fail} failed\n`);
-process.exit(fail ? 1 : 0);
+(async () => {
+  console.log('\n== reading pages a few at a time ==');
+  let running = 0, most = 0;
+  const progress = [];
+  const pages = await P.eachPage(12, [1, 2, 3], async i => {
+    most = Math.max(most, ++running);
+    // Later pages finish first, which is what would scramble a naive push().
+    await new Promise(r => setTimeout(r, (13 - i) * 2));
+    running--;
+    return 'p' + i;
+  }, (done, total) => progress.push(done + '/' + total));
+  ok('pages come back in page order whatever finishes first',
+     pages.join() === Array.from({ length: 12 }, (_, i) => 'p' + (i + 1)).join(), pages.join());
+  ok('never more at once than there are readers', most === 3, String(most));
+  ok('progress counts every page and never goes back',
+     progress.length === 12 && progress[0] === '1/12' && progress[11] === '12/12');
+  ok('a page that fails fails the read, not silently one page',
+     await P.eachPage(3, [1, 2], async i => { if (i === 2) throw new Error('x'); }).then(() => false, () => true));
+  ok('no pages is no work', (await P.eachPage(0, [1], async () => 1)).length === 0);
+
+  P.setDevice({ hardwareConcurrency: 8, deviceMemory: 8 });
+  ok('a computer reads three scanned pages at once', P.ocrWorkerCount(20) === 3);
+  ok('but no more readers than pages', P.ocrWorkerCount(1) === 1);
+  P.setDevice({ hardwareConcurrency: 8, deviceMemory: 2 });
+  ok('a phone short of memory reads one', P.ocrWorkerCount(20) === 1);
+  P.setDevice({});
+  ok('and so does a device that says nothing', P.ocrWorkerCount(20) === 1);
+
+  console.log(`\n${pass} passed, ${fail} failed\n`);
+  process.exit(fail ? 1 : 0);
+})();
 
 /*
  * The end-to-end check these stand in for
@@ -974,7 +1006,7 @@ process.exit(fail ? 1 : 0);
  * Also not exercised by the cases above — these are about what is on screen
  * *while* something is loading, which a Node harness that never renders a page
  * cannot see. Driven through the real DOM once, worth repeating after any
- * change to showLibrary, openCourse, renderAccount, or openLessonScreen:
+ * change to showLibrary, openCourse or renderAccount:
  *
  *   - showLibrary() on a first visit (empty `library`)  → 3 .skel-card
  *     placeholders, real cards replacing them once loadLibrary() resolves
@@ -988,10 +1020,6 @@ process.exit(fail ? 1 : 0);
  *     number that would otherwise flip from a wrong default to the real one
  *     (plan label, both quota rows and their meters, all seven stat values)
  *     renders as a shimmer instead of a misleading number
- *   - openLessonScreen() → #lessonBreadcrumb reads "{course} › Unit N" for an
- *     ordinary lesson and "{course} › Review" (or "Extra practice") for a
- *     review session; clicking the course-name crumb calls exitLesson(), the
- *     same destination the X button already goes to
  *
  * Delaying a Supabase call to see the mid-flight state needs a stand-in that
  * resolves on command, since the real client has no way to pause it:

@@ -25,7 +25,7 @@ jobs:
           set -e
           for f in tests/lesson-flow.js tests/onboarding.js tests/pdf-pipeline.js \
                    tests/lesson-visuals.js tests/learning-state.js tests/site-metadata.js \
-                   tests/lesson-verify.js tests/teaching-board.js; do
+                   tests/lesson-verify.js tests/worked-solution.js; do
             echo "== $f =="
             node "$f"
           done
@@ -41,6 +41,8 @@ jobs:
         run: node tests/lesson-entry.mjs
       - name: password recovery suite
         run: node tests/password-reset.mjs
+      - name: sign-up email messages
+        run: node tests/auth-email.mjs
 
   python:
     runs-on: ubuntu-latest
@@ -70,7 +72,9 @@ jobs:
   # can't rebuild the schema from this repo alone. The test builds its own
   # fixture tables instead; see supabase/tests/database/rls_policies.test.sql.
   database:
-    runs-on: ubuntu-latest
+    # Pinned: 24.04 ships PostgreSQL 16, and later releases have no
+    # postgresql-16-pgtap package to install.
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
       - name: Install Postgres + pgTAP

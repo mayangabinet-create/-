@@ -41,6 +41,8 @@ jobs:
         run: node tests/lesson-entry.mjs
       - name: password recovery suite
         run: node tests/password-reset.mjs
+      - name: sign-up email messages
+        run: node tests/auth-email.mjs
 
   python:
     runs-on: ubuntu-latest

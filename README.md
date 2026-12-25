@@ -1474,6 +1474,13 @@ the button is drawn, which is why the address is duplicated in both places —
   policy rewritten. A cookieless counter (Plausible, Umami) would skip the banner and
   most of the policy rewrite. **Decide which before wiring anything** — shipping GA
   while the privacy policy denies it is worse than having no analytics at all.
+- **Confirmation emails need custom SMTP.** Email confirmation is on, and Supabase's
+  built-in mailer [only delivers to members of the project's
+  team](https://supabase.com/docs/guides/auth/auth-smtp), a few an hour. Everyone else
+  cannot finish signing up, or reset a password, until Authentication → SMTP points at a
+  mail service (Resend, Brevo, ...). Authentication → URL Configuration must also list
+  the site's address, or the link in the email leads elsewhere. Neither can be set from
+  this repo.
 - **Leaked password protection is off.** Supabase Auth can reject a password found in
   a known breach (checked against HaveIBeenPwned) and it is not turned on for this
   project. It is a toggle in the dashboard — Authentication → Providers → Email — not

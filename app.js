@@ -11115,6 +11115,8 @@ Cover its core ideas, the terms someone needs, how it shows up in everyday life,
             const err = document.getElementById('authError');
             err.hidden = true;
             err.className = 'error-message';
+            document.getElementById('authResendBtn').hidden = true;
+            offerGoogle();
 
             const pwInput = document.getElementById('authPassword');
             const pwToggle = document.getElementById('authPasswordToggle');
@@ -11462,6 +11464,74 @@ Cover its core ideas, the terms someone needs, how it shows up in everyday life,
         document.getElementById('authTabIn').addEventListener('click', () => setAuthMode('signin'));
         document.getElementById('authTabUp').addEventListener('click', () => setAuthMode('signup'));
 
+        // What to tell someone when an auth call fails. `resend` offers the
+        // confirmation email again.
+        function authProblem(error) {
+            const code = String(error?.code || ''), text = String(error?.message || '');
+            if (code === 'email_not_confirmed' || /not confirmed/i.test(text)) {
+                return { text: 'Confirm your email first: open the link we sent you.', resend: true };
+            }
+            if (code === 'over_email_send_rate_limit' || /email rate limit/i.test(text)) {
+                return { text: 'Too many emails were sent just now. Try again in an hour.', resend: false };
+            }
+            if (code === 'email_address_not_authorized' || /not authorized|sending confirmation/i.test(text)) {
+                return { text: 'We could not send the confirmation email. This is a problem on our side.', resend: false };
+            }
+            if (code === 'otp_expired') {
+                return { text: 'That link has expired or was already used. Try signing in, or get a new one.', resend: true };
+            }
+            return { text: text || 'Something went wrong. Please try again.', resend: false };
+        }
+
+        function showAuthProblem(error) {
+            const { text, resend } = authProblem(error);
+            const err = document.getElementById('authError');
+            err.className = 'error-message';
+            err.textContent = text;
+            err.hidden = false;
+            document.getElementById('authResendBtn').hidden = !resend;
+        }
+
+        document.getElementById('authResendBtn').addEventListener('click', async () => {
+            const email = document.getElementById('authEmail').value.trim();
+            const err = document.getElementById('authError');
+            if (!email) {
+                err.className = 'error-message';
+                err.textContent = 'Enter your email above first, then tap this again.';
+                err.hidden = false;
+                return;
+            }
+            const btn = document.getElementById('authResendBtn');
+            setButtonBusy(btn, true);
+            try {
+                const { error } = await supabaseClient.auth.resend({
+                    type: 'signup', email, options: { emailRedirectTo: appBaseUrl() + '/' },
+                });
+                if (error) { showAuthProblem(error); return; }
+                err.className = 'info-message';
+                err.textContent = 'Sent. Open the newest email, and check spam too.';
+                err.hidden = false;
+            } catch (_) {
+                showAuthProblem({ message: 'Connection problem. Check your internet and try again.' });
+            } finally {
+                setButtonBusy(btn, false);
+            }
+        });
+
+        // Google is offered only while the project has it switched on: with it
+        // off, the button led to a page of raw JSON.
+        let googleChecked = false;
+        async function offerGoogle() {
+            if (googleChecked) return;
+            googleChecked = true;
+            try {
+                const res = await fetch(`${SUPABASE_URL}/auth/v1/settings`, { headers: { apikey: SUPABASE_ANON_KEY } });
+                if (!res.ok || !(await res.json())?.external?.google) return;
+                document.getElementById('authGoogleBtn').hidden = false;
+                document.getElementById('authDivider').hidden = false;
+            } catch (_) { googleChecked = false; }
+        }
+
         async function submitAuth() {
             const emailEl = document.getElementById('authEmail');
             const passwordEl = document.getElementById('authPassword');
@@ -11471,6 +11541,7 @@ Cover its core ideas, the terms someone needs, how it shows up in everyday life,
             const err = document.getElementById('authError');
             err.className = 'error-message';
             err.hidden = true;
+            document.getElementById('authResendBtn').hidden = true;
             // The message says what's wrong; the field says *where*. Marking the
             // field is also what tells someone using a magnifier which box to fix.
             [emailEl, passwordEl].forEach(el => {
@@ -11495,18 +11566,24 @@ Cover its core ideas, the terms someone needs, how it shows up in everyday life,
             setButtonBusy(btn, true);
             try {
                 const { data, error } = isUp
-                    ? await supabaseClient.auth.signUp({ email, password })
+                    // Without an address the link goes to the project's default
+                    // one, which need not be this site.
+                    ? await supabaseClient.auth.signUp({ email, password, options: { emailRedirectTo: appBaseUrl() + '/' } })
                     : await supabaseClient.auth.signInWithPassword({ email, password });
 
-                if (error) {
-                    err.textContent = error.message;
-                    err.hidden = false;
+                if (error) { showAuthProblem(error); return; }
+                // An address that already has an account answers like a new one,
+                // with no identities, and no email is sent.
+                if (isUp && !data.session && data.user?.identities?.length === 0) {
+                    setAuthMode('signin');
+                    showAuthProblem({ message: 'You may already have an account. Sign in, or tap "Forgot password?".' });
                     return;
                 }
                 if (isUp && !data.session) {
                     err.className = 'info-message';
-                    err.textContent = 'Check your email to confirm your account, then sign in.';
+                    err.textContent = 'Check your email and open the link. No email? Look in spam.';
                     err.hidden = false;
+                    document.getElementById('authResendBtn').hidden = false;
                     return;
                 }
                 if (!data.session) {
@@ -11560,7 +11637,7 @@ Cover its core ideas, the terms someone needs, how it shows up in everyday life,
             try {
                 const { error } = await sendPasswordReset(email);
                 err.className = error ? 'error-message' : 'info-message';
-                err.textContent = error ? error.message : 'If that account exists, a reset link is on its way. Open the newest email.';
+                err.textContent = error ? authProblem(error).text : 'If that account exists, a reset link is on its way. Open the newest email.';
             } catch (_) {
                 err.className = 'error-message';
                 err.textContent = 'Could not send the reset email. Check your connection and try again.';
@@ -11597,6 +11674,10 @@ Cover its core ideas, the terms someone needs, how it shows up in everyday life,
             const el = document.getElementById(id);
             if (el) el.innerHTML = ICONS[icon];
         });
+
+        // A confirmation link that failed comes back with the reason in the hash.
+        // Read now: the SDK may clear it.
+        const linkError = new URLSearchParams(location.hash.slice(1));
 
         (async () => {
             try {
@@ -11637,6 +11718,11 @@ Cover its core ideas, the terms someone needs, how it shows up in everyday life,
                     }
                 } else {
                     showAnonymousHome();
+                    if (linkError.get('error')) {
+                        history.replaceState(null, '', location.pathname + location.search);
+                        showAuthModal('signin');
+                        showAuthProblem({ code: linkError.get('error_code'), message: linkError.get('error_description') });
+                    }
                     if (checkoutResult === 'success') {
                         toast('Payment received. Sign in to see your updated plan.');
                     }

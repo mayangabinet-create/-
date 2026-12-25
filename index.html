@@ -3760,7 +3760,7 @@
                 <button type="button" class="source-tab active" id="authTabIn" aria-pressed="true">Sign in</button>
                 <button type="button" class="source-tab" id="authTabUp" aria-pressed="false">Sign up</button>
             </div>
-            <button type="button" class="button button-secondary auth-oauth-btn" id="authGoogleBtn">
+            <button type="button" class="button button-secondary auth-oauth-btn" id="authGoogleBtn" hidden>
                 <svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true">
                     <path fill="#4285F4" d="M17.64 9.2c0-.64-.06-1.25-.16-1.84H9v3.48h4.84c-.21 1.13-.84 2.09-1.8 2.73v2.27h2.91c1.7-1.57 2.69-3.88 2.69-6.64z"/>
                     <path fill="#34A853" d="M9 18c2.43 0 4.47-.8 5.96-2.18l-2.91-2.27c-.81.54-1.84.86-3.05.86-2.34 0-4.33-1.58-5.04-3.71H.96v2.33C2.44 15.98 5.48 18 9 18z"/>
@@ -3769,7 +3769,7 @@
                 </svg>
                 <span>Continue with Google</span>
             </button>
-            <div class="auth-divider"><span>or</span></div>
+            <div class="auth-divider" id="authDivider" hidden><span>or</span></div>
             <div class="auth-field">
                 <label class="field-label" for="authEmail">Email</label>
                 <input type="email" id="authEmail" class="auth-input" placeholder="you@example.com"
@@ -3787,6 +3787,7 @@
                 <button type="button" class="button button-ghost button-sm" id="authForgotBtn">Forgot password?</button>
             </div>
             <div class="error-message" id="authError" role="alert" aria-live="assertive" hidden></div>
+            <button type="button" class="button button-secondary button-block" id="authResendBtn" hidden>Send the email again</button>
             <button class="button button-block form-submit" id="authSubmitBtn">Sign in</button>
             <p class="field-hint auth-note">
                 By continuing you agree to the <a href="terms.html" target="_blank" rel="noopener">Terms</a>
@@ -3822,7 +3823,7 @@
         <button type="button" id="bootFailureReload">Reload</button>
     </div>
 
-    <script src="app.js?v=de679b3955"></script>
+    <script src="app.js?v=975495a276"></script>
     <script>
         // app.js sets window.__appBooted on its last line. If it isn't set by the
         // time the page settles, something stopped the script partway through.

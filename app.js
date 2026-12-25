@@ -168,7 +168,13 @@
                     if (window.pdfjsLib) pdfjsLib.GlobalWorkerOptions.workerSrc = PDFJS_BASE + 'pdf.worker.min.js';
                     resolve();
                 };
-                script.onerror = () => reject(new Error('PDF_READER_UNAVAILABLE'));
+                script.onerror = () => {
+                    // Forget the failure, or one dropped connection would refuse
+                    // every PDF until the page is reloaded.
+                    pdfjsLoadPromise = null;
+                    script.remove();
+                    reject(new Error('PDF_READER_UNAVAILABLE'));
+                };
                 document.head.appendChild(script);
             });
             return pdfjsLoadPromise;
@@ -206,7 +212,11 @@
                 script.integrity = 'sha384-r1ru3tcf6FhnCFR4B7pIFG+BhFF9LlFtz/P1y4pblWn3AGs9y3lBx5SKLNf4+rED';
                 script.crossOrigin = 'anonymous';
                 script.onload = () => resolve();
-                script.onerror = () => reject(new Error('OCR_UNAVAILABLE'));
+                script.onerror = () => {
+                    tesseractLoadPromise = null;   // same as loadPdfJs: let the next try be a real one
+                    script.remove();
+                    reject(new Error('OCR_UNAVAILABLE'));
+                };
                 document.head.appendChild(script);
             });
             return tesseractLoadPromise;
@@ -488,8 +498,8 @@
                         return null;
                     }
                     if (status === 402) {
-                        fail(payload.message || "Your trial has ended. Subscribe to keep generating lessons.");
-                        if (!quiet) showUpgradePrompt();
+                        // One dialog, not an error with the plans stacked on top of it.
+                        if (!quiet) { hideMessage(); showUpgradePrompt({ lapsed: true }); }
                         return null;
                     }
                     if (status === 429) {
@@ -862,15 +872,15 @@
             if (!window.Tesseract) throw new Error('OCR_UNAVAILABLE');
 
             const limit = Math.min(pageCount, MAX_OCR_PAGES);
-            // The worker script is fetched from the CDN rather than wrapped in a
-            // Blob URL, because the page's CSP names the CDN and does not name
-            // `blob:` — and a worker that cannot start is a feature that cannot
-            // run.
+            // Wrapped in a Blob URL: a browser refuses to construct a Worker
+            // straight from another origin, whatever the CSP says, and the CDN is
+            // always another origin. The page's CSP names `blob:` in worker-src
+            // for this (and for pdf.js, which wraps its own worker the same way).
             const worker = await Tesseract.createWorker(OCR_LANGS, 1, {
                 workerPath: TESSERACT_BASE + 'worker.min.js',
                 corePath: TESSERACT_CORE_BASE,
                 langPath: TESSERACT_LANG_BASE,
-                workerBlobURL: false,
+                workerBlobURL: true,
             });
 
             try {
@@ -904,7 +914,7 @@
             await loadPdfJs();
             if (!window.pdfjsLib) throw new Error('PDF_READER_UNAVAILABLE');
             const arrayBuffer = await file.arrayBuffer();
-            const pdf = await pdfjsLib.getDocument({ data: arrayBuffer }).promise;
+            const pdf = await pdfjsLib.getDocument({ data: arrayBuffer, isEvalSupported: false }).promise;
 
             const pageCount = Math.min(pdf.numPages, MAX_PDF_PAGES);
             const pages = [];
@@ -1631,7 +1641,8 @@ ${languageRule()}`;
         // it just stays a no-op until someone actually taps that lesson.
         async function generateLesson(concept, { quiet = false, onPartial = null } = {}) {
             // Ground the lesson in the actual document, not the model's priors.
-            const excerpt = retrieveExcerpt(concept, getSourceText(), getStructure());
+            const sourceText = getSourceText();   // held: another course may be open by the time this returns
+            const excerpt = retrieveExcerpt(concept, sourceText, getStructure());
             const domain = String(concept.domain || '').trim().toLowerCase();
             // Trial and Basic never cache (contextBudget() is 0 there — Haiku's
             // cache minimum is higher than any of these pieces clears alone), so
@@ -1727,7 +1738,7 @@ ${languageRule()}`;
                 return null;
             }
 
-            return verifyLesson(keepVerbatimSources(normalised, getSourceText()), excerpt);
+            return verifyLesson(keepVerbatimSources(normalised, sourceText), excerpt);
         }
 
         // ============= Where a card comes from =============
@@ -2370,9 +2381,15 @@ ${String(excerpt || '').slice(0, VERIFY_EXCERPT_CHARS)}
 
         // A dialog is open while its promise is pending; nothing else may open one.
         let dialogRelease = null;
+        let dialogDismiss = null;   // cancels the open dialog, if there is one
 
         function openDialog({ title, body = '', bodyHtml = null, confirmText = 'OK', cancelText = null,
                               danger = false, input = null, validate = null }) {
+            // There is one dialog element. Opening a second over the first would
+            // orphan the first one's key handler (which swallows Enter for good)
+            // and its scroll lock, so the first is cancelled properly instead.
+            if (dialogDismiss) dialogDismiss();
+
             const backdrop = document.getElementById('dialogBackdrop');
             const card = document.getElementById('dialogCard');
             const field = document.getElementById('dialogInput');
@@ -2400,9 +2417,10 @@ ${String(excerpt || '').slice(0, VERIFY_EXCERPT_CHARS)}
             const wantsInput = input !== null;
             field.hidden = !wantsInput;
             field.value = wantsInput ? input : '';
-            // The dialog carries user content, so it follows the content's direction
-            // rather than the app chrome's — a Hebrew course name must read correctly.
-            card.dir = RTL_LANGUAGES.includes(courseData?.language) ? 'rtl' : 'ltr';
+            // The dialog's own words are always English, whatever course is open
+            // behind it; rtl here turned "8 courses a month" into "courses a month
+            // 8". Only the typed name follows its own content's direction.
+            field.dir = 'auto';
 
             backdrop.classList.add('active');
             lockBodyScroll(true);
@@ -2412,6 +2430,7 @@ ${String(excerpt || '').slice(0, VERIFY_EXCERPT_CHARS)}
                     if (!dialogRelease) return;
                     dialogRelease();
                     dialogRelease = null;
+                    dialogDismiss = null;
                     backdrop.classList.remove('active');
                     lockBodyScroll(false);
                     document.removeEventListener('keydown', onKey, true);
@@ -2430,6 +2449,7 @@ ${String(excerpt || '').slice(0, VERIFY_EXCERPT_CHARS)}
                     finish(field.value);
                 };
                 const cancel = () => finish(wantsInput ? null : false);
+                dialogDismiss = cancel;
 
                 const onKey = (e) => {
                     if (e.key === 'Escape') { e.stopPropagation(); cancel(); }
@@ -2447,6 +2467,7 @@ ${String(excerpt || '').slice(0, VERIFY_EXCERPT_CHARS)}
 
                 dialogRelease = trapFocus(card, wantsInput ? field : confirmBtn);
                 if (wantsInput) field.select();
+                card.scrollTop = 0;   // focusing the button scrolls a long dialog to its end
             });
         }
 
@@ -3185,7 +3206,7 @@ ${String(excerpt || '').slice(0, VERIFY_EXCERPT_CHARS)}
             // if the build never produces a course, so a failed build cannot
             // leave the previously open course reading someone else's source.
             const restore = {
-                courseData, activeSourceText, activeStructure, progress,
+                courseData, activeSourceText, activeStructure, progress, activeCourseId,
             };
 
             // Set the instant `onFirstConcept` fires, and never after: it is
@@ -3197,6 +3218,11 @@ ${String(excerpt || '').slice(0, VERIFY_EXCERPT_CHARS)}
             // the two cases need opposite handling — one has state on screen
             // worth keeping and protecting, the other has nothing to lose.
             let earlyStartFired = false;
+            // The new course's own `progress`. Once it is no longer the live one,
+            // the learner has opened another course while this one was being
+            // planned, and nothing below may touch what is on their screen.
+            let building = null;
+            const movedOn = () => earlyStartFired && progress !== building;
 
             try {
                 const course = await generateLessonPath(text, structure, worksheet, {
@@ -3212,6 +3238,10 @@ ${String(excerpt || '').slice(0, VERIFY_EXCERPT_CHARS)}
                         // this one's first lesson.
                         progress = {};
                         currentLessonIndex = 0;
+                        // This course has no row yet. Left pointing at the course that
+                        // was open before, the first lesson would be saved over it.
+                        activeCourseId = null;
+                        building = progress;
                         prefetching.clear();
                         earlyStartFired = true;
                         prefetchLesson(0);
@@ -3226,13 +3256,14 @@ ${String(excerpt || '').slice(0, VERIFY_EXCERPT_CHARS)}
                         displayLearningPathInProgress();
                     },
                     onConcepts: ({ concepts }) => {
-                        if (!courseData) return;
+                        if (!courseData || movedOn()) return;
                         courseData.concepts = concepts;
                         displayLearningPathInProgress();
                     },
                 });
                 if (!course) {
-                    ({ courseData, activeSourceText, activeStructure, progress } = restore);
+                    if (movedOn()) return;
+                    ({ courseData, activeSourceText, activeStructure, progress, activeCourseId } = restore);
                     prefetching.clear();
                     resetToUpload();   // error already surfaced; give them a way back
                     return;
@@ -3249,7 +3280,8 @@ ${String(excerpt || '').slice(0, VERIFY_EXCERPT_CHARS)}
                 if (!earlyStartFired) buildStage('save', 'Building your learning path');
                 const id = await saveCourse(course, text, structure);
                 if (!id) {
-                    ({ courseData, activeSourceText, activeStructure, progress } = restore);
+                    if (movedOn()) return;
+                    ({ courseData, activeSourceText, activeStructure, progress, activeCourseId } = restore);
                     prefetching.clear();
                     if (earlyStartFired) resetToUpload();   // was already on screen; leave it in a clean state
                     return;
@@ -3257,6 +3289,12 @@ ${String(excerpt || '').slice(0, VERIFY_EXCERPT_CHARS)}
 
                 const nameInput = document.getElementById('courseNameInput');
                 if (nameInput) nameInput.value = '';   // don't reuse it for the next course
+
+                if (movedOn()) {
+                    saveProgress(building, id);
+                    toast(`"${course.courseName}" is ready in your courses`);
+                    return;
+                }
 
                 courseData = course;
                 activeCourseId = id;
@@ -3269,6 +3307,7 @@ ${String(excerpt || '').slice(0, VERIFY_EXCERPT_CHARS)}
                 // while the rest of the plan was still writing itself.
                 if (!earlyStartFired) progress = {};
                 localStorage.setItem(ACTIVE_STORAGE, id);
+                if (earlyStartFired) saveProgress();   // a first lesson that finished before there was a row to hold it
 
                 applyContentDirection();
                 document.getElementById('sourcePicker').hidden = true;
@@ -3334,6 +3373,13 @@ ${String(excerpt || '').slice(0, VERIFY_EXCERPT_CHARS)}
             requestAnimationFrame(drawLessonPathLine);
         }
 
+        // The lesson the path points at: the one last opened, until it is
+        // finished, and then the first one that is not. -1 once all are done.
+        function pathPosition() {
+            if (!progress[currentLessonIndex]?.completed) return currentLessonIndex;
+            return courseData.concepts.findIndex((_, i) => !progress[i]?.completed);
+        }
+
         function displayLearningPath() {
             setScreen('path');
 
@@ -3357,6 +3403,7 @@ ${String(excerpt || '').slice(0, VERIFY_EXCERPT_CHARS)}
             const hadNodes = pathContainer.children.length > 1; // the persistent line svg is always one
             clearLessonPathNodes();
 
+            const here = pathPosition();
             courseData.concepts.forEach((concept, index) => {
                 if (index % UNIT_SIZE === 0) {
                     const unitNum = unitNumber(index);
@@ -3383,7 +3430,7 @@ ${String(excerpt || '').slice(0, VERIFY_EXCERPT_CHARS)}
                     node.classList.add('completed');
                 }
 
-                if (index === currentLessonIndex) {
+                if (index === here) {
                     node.classList.remove('locked');
                     node.classList.remove('completed');
                     node.classList.add('current');
@@ -3708,6 +3755,7 @@ ${String(excerpt || '').slice(0, VERIFY_EXCERPT_CHARS)}
             if (days <= 0) return 'today';
             if (days === 1) return 'tomorrow';
             if (days < 7) return `in ${days} days`;
+            if (days < 11) return 'in a week';
             if (days < 60) return `in ${Math.round(days / 7)} weeks`;
             return `on ${new Date(ts).toLocaleDateString()}`;
         }
@@ -3900,7 +3948,12 @@ ${String(excerpt || '').slice(0, VERIFY_EXCERPT_CHARS)}
         let streak = { count: 0, lastActive: null };
 
         function todayStr(offsetDays = 0) {
-            return new Date(Date.now() + offsetDays * 86400000).toISOString().slice(0, 10);
+            // The learner's own calendar day. In UTC, a lesson at one in the
+            // morning in Israel was filed under the day before.
+            const d = new Date();
+            d.setDate(d.getDate() + offsetDays);
+            const two = n => String(n).padStart(2, '0');
+            return `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}`;
         }
 
         function parseStreak(raw) {
@@ -3983,7 +4036,8 @@ ${String(excerpt || '').slice(0, VERIFY_EXCERPT_CHARS)}
 
         function getStreak() {
             // The streak is only "alive" if the learner showed up today or yesterday.
-            if (streak.lastActive !== todayStr() && streak.lastActive !== todayStr(-1)) return 0;
+            // `<`, not two equality checks: a day saved in another time zone may be ahead.
+            if (!streak.lastActive || streak.lastActive < todayStr(-1)) return 0;
             return streak.count;
         }
 
@@ -3991,7 +4045,7 @@ ${String(excerpt || '').slice(0, VERIFY_EXCERPT_CHARS)}
         // the streak; a gap resets it; the same day twice is a no-op.
         function bumpStreak() {
             const today = todayStr();
-            if (streak.lastActive === today) return;
+            if (streak.lastActive && streak.lastActive >= today) return;
             streak = {
                 count: (streak.lastActive === todayStr(-1)) ? streak.count + 1 : 1,
                 lastActive: today,
@@ -4440,7 +4494,7 @@ ${String(excerpt || '').slice(0, VERIFY_EXCERPT_CHARS)}
             document.getElementById('acctWipe').onclick = async () => {
                 if (!library.length) { toast('There are no courses to delete', 'info'); return; }
                 const ok = await uiConfirm(
-                    `Delete all ${library.length} courses?`,
+                    library.length === 1 ? 'Delete your course?' : `Delete all ${library.length} courses?`,
                     'Every course, every lesson you generated and all your progress are removed for good. Your account itself stays.',
                     { confirmText: 'Delete everything', danger: true });
                 if (!ok) return;
@@ -7511,10 +7565,10 @@ ${String(excerpt || '').slice(0, VERIFY_EXCERPT_CHARS)}
 
         // Fire-and-forget from every call site, same as the old localStorage
         // version — nothing awaits it, it just needs to eventually land.
-        async function saveProgress() {
-            if (!activeCourseId || !currentUser) return;
-            const rows = Object.entries(progress).map(([lessonIndex, p]) => ({
-                course_id: activeCourseId,
+        async function saveProgress(entries = progress, courseId = activeCourseId) {
+            if (!courseId || !currentUser) return;
+            const rows = Object.entries(entries).map(([lessonIndex, p]) => ({
+                course_id: courseId,
                 lesson_index: Number(lessonIndex),
                 user_id: currentUser.id,
                 completed: !!p.completed,
@@ -7527,6 +7581,24 @@ ${String(excerpt || '').slice(0, VERIFY_EXCERPT_CHARS)}
             if (!rows.length) return;
             const { error } = await supabaseClient.from('progress').upsert(rows, { onConflict: 'course_id,lesson_index' });
             if (error) console.error('saveProgress failed:', error);
+        }
+
+        /**
+         * File a finished lesson with the course it was written for.
+         *
+         * Writing one takes minutes, and the learner may have opened another
+         * course by then. `owner` and `courseId` are the `progress` and
+         * `activeCourseId` captured when the writing began. Returns whether that
+         * course is still the one on screen.
+         */
+        function fileLesson(owner, courseId, index, lesson) {
+            const current = progress === owner || (!!courseId && courseId === activeCourseId);
+            const target = current ? progress : owner;
+            if (!target[index]) target[index] = {};
+            target[index].lesson = lesson;
+            if (current) saveProgress();
+            else if (courseId) saveProgress({ [index]: target[index] }, courseId);
+            return current;
         }
 
         async function saveCourse(course, sourceText, structure = null) {
@@ -8307,6 +8379,10 @@ ${excerpt}
             const done = (correct, explanationOverride, why = '') => {
                 if (!correct && attempt() === 0) {
                     lessonState.attempts[attemptKey] = 1;
+                    // The wirers mark the right answer as they grade. Not yet: a
+                    // second try with the answer lit up in green is not a try.
+                    document.querySelectorAll('#answerOpts .correct').forEach(o => o.classList.remove('correct'));
+                    document.querySelectorAll('#hotspotFigure .is-right').forEach(p => p.classList.remove('is-right'));
                     showRetry(q, why);
                     return;
                 }
@@ -8336,11 +8412,18 @@ ${excerpt}
         // a comma for the decimal point, the unit typed out after the number, a
         // percent sign. Read the number out of it rather than rejecting it.
         function parseLearnerNumber(raw) {
+            // "1 1/2", before the spaces go and it reads as 11/2.
+            const mixed = /^\s*([-−–—]?)(\d+)\s+(\d+)\s*\/\s*(\d+)\s*$/.exec(String(raw || ''));
+            if (mixed && Number(mixed[4])) {
+                return (mixed[1] ? -1 : 1) * (Number(mixed[2]) + Number(mixed[3]) / Number(mixed[4]));
+            }
             const cleaned = String(raw || '')
                 .replace(/[−–—]/g, '-')
                 .replace(/[\s '`״׳]/g, '')
-                .replace(/,(?=\d{3}\b)/g, '')     // 1,200 → 1200
-                .replace(/,/g, '.');              // 3,5 → 3.5
+                // 1,200 → 1200, but 0,125 is a decimal: no group starts with a zero
+                .replace(/(^|[^\d.,])([1-9]\d{0,2}(?:,\d{3})+)(?![\d,])/g, (_, pre, n) => pre + n.replace(/,/g, ''))
+                .replace(/,/g, '.')               // 3,5 → 3.5
+                .replace(/(^|[^\d])\.(?=\d)/g, (_, pre) => pre + '0.');   // .5 → 0.5
             // A math answer is often correct as a fraction — "1/2" for a
             // question graded against the decimal 0.5 — and typing the
             // decimal instead is not how anyone actually thinks the answer.
@@ -8524,10 +8607,10 @@ ${excerpt}
                 pool.querySelectorAll('.order-chip').forEach(c => c.disabled = true);
                 undo.hidden = true;
                 // Correct order is the original array order: 0,1,2,...
-                const correct = placed.every((idx, pos) => idx === pos);
+                const correct = placed.every((idx, pos) => q.items[idx] === q.items[pos]);   // two equal items are interchangeable
                 placed.forEach((idx, pos) => {
                     const li = slots.children[pos];
-                    li.classList.add(idx === pos ? 'slot-ok' : 'slot-bad');
+                    li.classList.add(q.items[idx] === q.items[pos] ? 'slot-ok' : 'slot-bad');
                 });
                 let exp = q.explanation || '';
                 if (!correct) {
@@ -8667,7 +8750,8 @@ ${excerpt}
             const grade = () => {
                 // Pair i is correct when left i is matched to right i.
                 let right = 0;
-                q.pairs.forEach((_, i) => { if (matched[i] === i) right++; });
+                // By text: two terms may share one partner, and either copy is right.
+                q.pairs.forEach((pr, i) => { if (q.pairs[matched[i]]?.right === pr.right) right++; });
                 const allRight = right === q.pairs.length;
                 let exp = q.explanation || '';
                 if (!allRight) {
@@ -8932,22 +9016,18 @@ ${excerpt}
             // ours to spend on a guess about what they will open next.
             if (monthlyLessonsLeft() <= 1) return;
 
-            // The document, not the course id, is what says which course this
-            // lesson belongs to. They agree everywhere except the one place
-            // that matters here: lesson 1 is started while the course is still
-            // being planned (see `processLearningMaterial`), so there is no id
-            // to capture yet and comparing one would discard a lesson that had
-            // been written perfectly well. The source text is set the moment
-            // the build commits to a document and put back if it never
-            // produces a course, which is exactly the question being asked.
-            const source = activeSourceText;
+            // The `progress` object, not the course id, is what says which course
+            // this lesson belongs to. Lesson 1 is started while its course is
+            // still being planned (see `processLearningMaterial`), so there may
+            // be no id yet; the id only matters once the course has been left.
+            const owner = progress, courseId = activeCourseId;
             const promise = generateLesson(concept, {
                 quiet: true,
                 // A no-op unless someone is actually waiting on this exact
                 // lesson (see `watchingIndex`) — a prefetch running ahead of
                 // the learner must stay invisible until they ask for it.
                 onPartial: draft => {
-                    if (watchingIndex === index) openPartialLesson(draft, index, concept);
+                    if (watchingIndex === index && progress === owner) openPartialLesson(draft, index, concept);
                 },
             })
                 .then(lesson => {
@@ -8955,15 +9035,12 @@ ${excerpt}
                     // `progress` object behind it now. Writing this lesson
                     // into it would file lesson 4 of one course as lesson 4 of
                     // another.
-                    if (lesson && activeSourceText === source) {
-                        if (!progress[index]) progress[index] = {};
-                        progress[index].lesson = lesson;
-                        saveProgress();
-                    }
+                    if (lesson) fileLesson(owner, courseId, index, lesson);
                     return lesson;
                 })
                 .catch(err => { console.warn('Prefetch failed:', err); return null; })
-                .finally(() => prefetching.delete(index));
+                // Only its own entry: the index may belong to another course by now.
+                .finally(() => { if (prefetching.get(index) === promise) prefetching.delete(index); });
 
             prefetching.set(index, promise);
         }
@@ -8984,8 +9061,12 @@ ${excerpt}
         }
 
         async function loadLesson(index) {
-            if (lessonLoading) return;          // already fetching one
+            if (lessonLoading) {                // already fetching one
+                toast('Still writing the last lesson you opened. Try again in a moment.', 'info');
+                return;
+            }
             lessonLoading = true;
+            const owner = progress, courseId = activeCourseId;
 
             try {
                 currentLessonIndex = index;
@@ -9035,16 +9116,14 @@ ${excerpt}
                         lesson = await generateLesson(concept);
                     }
                     if (!lesson) { closeLessonScreen(); return; }
-                    if (!progress[index]) progress[index] = {};
-                    progress[index].lesson = lesson;
-                    saveProgress();
+                    if (!fileLesson(owner, courseId, index, lesson)) { lessonState = null; return; }
                 } else {
                     // Nobody reading anything yet, so this is the other branch
                     // that opens the lesson early — a cached lesson is instant
                     // already, and one being prefetched is covered by
                     // `watchingIndex` above.
                     lesson = await generateLesson(concept, {
-                        onPartial: draft => openPartialLesson(draft, index, concept),
+                        onPartial: draft => { if (progress === owner) openPartialLesson(draft, index, concept); },
                     });
                     if (!lesson) {
                         // Generation failed. Stay on the path; the error was already shown.
@@ -9054,9 +9133,7 @@ ${excerpt}
                         closeLessonScreen();
                         return;
                     }
-                    if (!progress[index]) progress[index] = {};
-                    progress[index].lesson = lesson;
-                    saveProgress();
+                    if (!fileLesson(owner, courseId, index, lesson)) { lessonState = null; return; }
                 }
 
                 // Already on screen and half-read: the opening went up while
@@ -10085,10 +10162,13 @@ Return JSON only:
             if (s.type === 'prediction') {
                 document.querySelectorAll('#predictOpts .option').forEach(el => {
                     el.onclick = () => {
-                        document.querySelectorAll('#predictOpts .option').forEach(o => o.classList.add('dimmed'));
+                        const opts = document.querySelectorAll('#predictOpts .option');
+                        // One pick: a double tap would advance twice and skip a step.
+                        opts.forEach(o => { o.onclick = null; o.classList.add('dimmed'); });
+                        const at = lessonState, step = lessonState.step;
                         el.classList.remove('dimmed');
                         el.classList.add('picked');
-                        setTimeout(advanceStep, 550);
+                        setTimeout(() => { if (lessonState === at && at.step === step) advanceStep(); }, 550);
                     };
                 });
             }
@@ -10272,7 +10352,9 @@ Return JSON only:
         async function evaluateMemory() {
             const input = document.getElementById('memoryInput').value.trim();
             const fb = document.getElementById('memoryFeedback');
-            if (!input) return;
+            const submit = document.getElementById('memorySubmit');
+            if (!input || submit.disabled) return;
+            submit.disabled = true;
 
             fb.hidden = false;
             fb.className = 'feedback';
@@ -10294,9 +10376,9 @@ Return JSON only:
 
             fb.className = 'feedback feedback-ok';
             fb.innerHTML = `
-                <div>${esc(res || "Saved. Putting it in your own words is what makes it stay.")}</div>
+                <div>${esc(res || "Couldn't check this one. Writing it in your own words still helps it stay.")}</div>
                 <button class="button step-next" id="stepNext">Continue</button>`;
-            document.getElementById('stepNext').onclick = advanceStep;
+            fb.querySelector('#stepNext').onclick = advanceStep;   // they may have left this screen since
         }
 
         function celebrate() {
@@ -10638,10 +10720,16 @@ Return JSON only:
                 'Every lesson goes back to locked. The course and its lessons are kept, so nothing has to be generated again.',
                 { confirmText: 'Reset progress', danger: true });
             if (ok) {
-                progress = {};
-                saveProgress();
+                // Keep each written lesson and clear the rest. Emptying `progress`
+                // saved nothing at all, so the old results came back on reload.
+                progress = Object.fromEntries(Object.entries(progress)
+                    .map(([i, p]) => [i, p.lesson ? { lesson: p.lesson } : {}]));
+                currentLessonIndex = 0;
                 displayLearningPath();
                 toast('Progress reset');
+                await saveProgress();
+                await loadDueOverview();
+                renderReviewBanner();
             }
         });
 
@@ -11570,11 +11658,13 @@ Cover its core ideas, the terms someone needs, how it shows up in everyday life,
             }
         }
 
-        function showUpgradePrompt() {
+        function showUpgradePrompt({ lapsed = false } = {}) {
             const rows = Object.entries(PLAN_LIMITS)
                 .filter(([key]) => key !== 'trial')
                 .map(([key, p]) => {
-                    const here = entitlement && !entitlement.trialing && entitlement.planKey === key;
+                    // `active`, not "not trialing": a lapsed trial carries plan 'basic' too,
+                    // and calling that "your plan" hid the button to subscribe to it.
+                    const here = !!entitlement?.active && !lapsed && entitlement.planKey === key;
                     // Roughly 1,800 characters to a printed page — close enough to
                     // turn an abstract character budget into something you can
                     // picture against the document you were about to upload.
@@ -11618,7 +11708,8 @@ Cover its core ideas, the terms someone needs, how it shows up in everyday life,
                  Account → Manage billing, and everything you've already built keeps working either way:
                  open any course, replay any lesson, and run reviews as often as you like — replays and
                  reviews reuse lessons you already generated and never count against a limit.</p>`,
-                entitlement?.trialing ? 'Plans' : 'Your trial has ended',
+                !lapsed && (!entitlement || entitlement.trialing || entitlement.active) ? 'Plans'
+                    : entitlement?.hasGrowToken ? 'Your plan has ended' : 'Your trial has ended',
                 { html: true });
 
             // Wired after the dialog's own promise is created but not awaited —
@@ -11719,6 +11810,13 @@ Cover its core ideas, the terms someone needs, how it shows up in everyday life,
             // Same reasoning as the streak: the next person to sign in on this
             // browser gets their own first run, not the last one's.
             onboarding = { done: false };
+            // The quota shown belongs to the account that just left.
+            usage = { calls: 0, inputTokens: 0, outputTokens: 0, cached: 0,
+                      cacheWriteTokens: 0, cacheReadTokens: 0,
+                      coursesMonth: 0, lessonsMonth: 0, monthResetAt: null, loaded: false };
+            // A session can expire mid-lesson; the lesson has no course behind it now.
+            if (document.body.classList.contains('lesson-open')) closeLessonScreen();
+            closePreview();
             document.getElementById('signInPromptBtn').hidden = false;
             // Left over from the signed-in session: a "back to my courses" button
             // that now only leads to the sign-in wall.

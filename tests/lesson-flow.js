@@ -66,7 +66,7 @@ const names = [
   'const LESSON_PARTS', 'function lessonProgress', 'function pathProgress',
   'const PLAN_LIMITS', 'function planLessonCount',
   'const prefetching =', 'function monthlyLessonsLeft', 'function prefetchLesson',
-  'function shuffle', 'function reshuffleOptions',
+  'function fileLesson', 'function shuffle', 'function reshuffleOptions',
   'function interleavedCount', 'function buildLessonSteps',
   'function openingLesson', 'function openingIsWorthShowing',
   'function pickWarmUp', 'function nudgeReviewSooner',
@@ -84,10 +84,13 @@ let currentUser = { id: 'u1' };
 let entitlement = { planKey: 'max' };
 let usage = { loaded: true, lessonsMonth: 0 };
 let saved = 0;
+let savedTo = [];
 let generated = [];
 let lastProgress = null;
 
-function saveProgress() { saved++; }
+function saveProgress(entries = progress, courseId = activeCourseId) {
+  saved++; savedTo.push({ courseId, indexes: Object.keys(entries) });
+}
 function showProgress(detail, fraction = null) { lastProgress = { detail, fraction }; }
 // Stands in for the real generator: records what it was asked for and hands
 // back a lesson, so the guards above it are what is under test.
@@ -108,18 +111,21 @@ module.exports = {
   read: () => lastProgress,
   generated: () => generated,
   saves: () => saved,
+  savedTo: () => savedTo,
   reset: (state = {}) => {
     courseData = state.courseData ?? { concepts: [] };
     progress = state.progress ?? {};
     entitlement = 'entitlement' in state ? state.entitlement : { planKey: 'max' };
     usage = state.usage ?? { loaded: true, lessonsMonth: 0 };
     currentUser = 'currentUser' in state ? state.currentUser : { id: 'u1' };
-    activeCourseId = state.activeCourseId ?? 'course-1';
+    activeCourseId = 'activeCourseId' in state ? state.activeCourseId : 'course-1';
     activeSourceText = state.activeSourceText ?? 'the document this course was built from';
     navigator.onLine = state.online ?? true;
-    generated = []; saved = 0; lastProgress = null;
+    generated = []; saved = 0; savedTo = []; lastProgress = null;
     prefetching.clear();
   },
+  // What opening a course does: its own id, its own document, its own progress.
+  openCourse: (id, text) => { activeCourseId = id; activeSourceText = text; progress = {}; },
   setCourseId: id => { activeCourseId = id; },
   progressRow: i => progress[i],
 };
@@ -262,18 +268,20 @@ console.log('\n== spending a lesson before it is asked for ==');
 console.log('\n== a course switched away from mid-flight ==');
 {
   (async () => {
+    await new Promise(r => setTimeout(r));   // let the lessons started above land first
     P.reset({ courseData: { concepts: concepts(5) } });
     P.prefetchLesson(1);
     // The learner opens a different course before the lesson lands. Storing it
-    // now would file this course's lesson 1 as that one's lesson 1. Opening a
-    // course swaps both its id and the document it was built from, so a test
-    // that moved only the id would no longer be testing a course switch.
-    P.setCourseId('course-2');
-    P.setSource('a different course\'s document');
+    // in the open course would file this course's lesson 1 as that one's.
+    P.openCourse('course-2', 'a different course\'s document');
     await Promise.resolve(); await Promise.resolve();
-    ok('a lesson that lands after the switch is discarded',
+    ok('a lesson that lands after the switch stays out of the open course',
        P.progressRow(1) === undefined);
-    ok('and nothing was saved for it', P.saves() === 0);
+    // It has been paid for out of the month's lessons, so it is kept, but for
+    // the course it was written for and only that one lesson.
+    ok('and is saved to the course it was written for',
+       JSON.stringify(P.savedTo()) === JSON.stringify([{ courseId: 'course-1', indexes: ['1'] }]),
+       JSON.stringify(P.savedTo()));
 
     // Lesson 1 is started while its course is still being planned, so there is
     // no course id yet to capture — the id arrives later, when the course is
@@ -289,13 +297,13 @@ console.log('\n== a course switched away from mid-flight ==');
 
     // The build failed and put the previous document back. That lesson was
     // grounded in material this account is no longer looking at.
-    P.reset({ courseData: { concepts: concepts(5) },
+    P.reset({ courseData: { concepts: concepts(5) }, activeCourseId: null,
               activeSourceText: 'the document being built right now' });
     P.prefetchLesson(0);
-    P.setSource('the document that was open before the failed build');
+    P.openCourse('course-before', 'the document that was open before the failed build');
     await Promise.resolve(); await Promise.resolve();
     ok('a lesson from a build that failed is discarded',
-       P.progressRow(0) === undefined);
+       P.progressRow(0) === undefined && P.saves() === 0);
 
     // ------------------------------------------------------- the warm-up
     console.log('\n== one question from an earlier lesson ==');

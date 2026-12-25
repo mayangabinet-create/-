@@ -129,6 +129,7 @@ const names = [
   'const CACHE_WRITE_RATE', 'const CACHE_READ_RATE', 'function totalCost',
   'function asMessage', 'function errorText',
   'function extractJSON', 'function firstPlannedConcept', 'function parseLearnerNumber',
+  'function todayStr', 'function relativeDay', 'function pathPosition',
   'const REPORT_QUEUE', 'function queueReport', 'function sendReports', 'function flushReports',
   'function reportMisjudged',
   'function courseProgressPct', 'const UNIT_SIZE', 'function unitNumber',
@@ -141,6 +142,7 @@ let code = `
 let currentUser = { id: 'u1' };
 let courseData = null;
 let progress = {};
+let currentLessonIndex = 0;
 let activeCourseId = 'course-1';
 let activeStructure = null;
 let entitlement = null;
@@ -171,6 +173,7 @@ code += `
 module.exports = {
   scheduleReview, isDueForReview, getDueLessons, getPracticeLessons,
   totalXp, totalCost, asMessage, errorText, extractJSON, firstPlannedConcept, parseLearnerNumber,
+  todayStr, relativeDay, pathPosition, at: i => { currentLessonIndex = i; },
   queueReport, sendReports, flushReports, reportMisjudged,
   courseProgressPct, unitNumber, maxCourses, planReadChars, contextBudget, excerptBudget,
   reset: (state = {}) => {
@@ -449,8 +452,40 @@ console.log('\n== reading a typed numeric answer ==');
   ok('surrounding whitespace and quotes are ignored', P.parseLearnerNumber(" '7' ") === 7);
   ok('a fraction by zero does not throw or return Infinity',
      P.parseLearnerNumber('5/0') === null);
+  ok('a decimal with no leading zero', P.parseLearnerNumber('.5') === 0.5);
+  ok('a small comma decimal is not a thousands group', P.parseLearnerNumber('0,125') === 0.125);
+  ok('a mixed number is not eleven halves', P.parseLearnerNumber('1 1/2') === 1.5);
+  ok('a negative mixed number', P.parseLearnerNumber('-2 1/4') === -2.25);
   ok('nothing numeric at all is null', P.parseLearnerNumber('banana') === null);
   ok('empty/undefined input is null', P.parseLearnerNumber('') === null && P.parseLearnerNumber(undefined) === null);
+}
+
+// ------------------------------------------------------- days and the path
+console.log('\n== the learner\'s own calendar, and where they are up to ==');
+{
+  const RealDate = Date, tz = process.env.TZ;
+  process.env.TZ = 'Asia/Jerusalem';
+  // 01:30 on 2 July in Israel, still 1 July in UTC.
+  const now = RealDate.UTC(2026, 6, 1, 22, 30);
+  global.Date = class extends RealDate {
+    constructor(...a) { super(...(a.length ? a : [now])); }
+    static now() { return now; }
+  };
+  try {
+    ok('one in the morning belongs to the new day', P.todayStr() === '2026-07-02', P.todayStr());
+    ok('and yesterday is counted from there', P.todayStr(-1) === '2026-07-01', P.todayStr(-1));
+    ok('a week away is singular', P.relativeDay(now + 7 * 86400000) === 'in a week');
+    ok('two weeks away is plural', P.relativeDay(now + 14 * 86400000) === 'in 2 weeks');
+  } finally {
+    global.Date = RealDate;
+    if (tz === undefined) delete process.env.TZ; else process.env.TZ = tz;
+  }
+
+  P.reset({ courseData: { concepts: [{}, {}, {}] }, progress: { 0: { completed: true } } });
+  P.at(0);
+  ok('a reopened course points at the first unfinished lesson', P.pathPosition() === 1);
+  P.at(2);
+  ok('an unfinished lesson already open stays the current one', P.pathPosition() === 2);
 }
 
 // -------------------------------------------------------------- report queue

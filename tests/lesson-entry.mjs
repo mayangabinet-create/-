@@ -31,7 +31,7 @@ function setup() {
     localStorage:{setItem:noop}, ACTIVE_STORAGE:'fixture', cleanTitle:x=>x,
   };
   vm.createContext(ctx);
-  vm.runInContext(['interleavedCount','buildLessonSteps','loadLesson','processLearningMaterial'].map(fn).join('\n'),ctx);
+  vm.runInContext(['interleavedCount','buildLessonSteps','fileLesson','loadLesson','processLearningMaterial'].map(fn).join('\n'),ctx);
   return {ctx,events};
 }
 for (const cached of [false,true]) {
@@ -55,12 +55,21 @@ for (const cached of [false,true]) {
   assert.ok(events.includes('error')); assert.equal(ctx.lessonLoading,false);
 }
 {
-  const {ctx,events}=setup(); let finish;
-  ctx.prefetching.set(0,new Promise(r=>{finish=r;}));
-  const pending=ctx.loadLesson(0);
-  ctx.generateLessonPath=async()=>({concepts:[{name:'Topic'}]});
+  // The path is on screen while the plan streams, and lesson 1 is tapped then.
+  const {ctx,events}=setup(); let finish, pending;
+  const previous=ctx.progress; ctx.activeCourseId='open-before';
+  ctx.displayLearningPathInProgress=()=>{};
+  ctx.prefetchLesson=i=>ctx.prefetching.set(i,new Promise(r=>{finish=r;}));
+  ctx.generateLessonPath=async(text,structure,worksheet,{onFirstConcept})=>{
+    onFirstConcept({language:'English',concept:{name:'Topic'}});
+    assert.equal(ctx.activeCourseId,null,'the course open before must not receive this lesson');
+    events.length=0;
+    pending=ctx.loadLesson(0);
+    return {concepts:[{name:'Topic'}]};
+  };
   await ctx.processLearningMaterial('fixture text','','Fixture');
   assert.equal(events.includes('hide'),false,'course completion must not erase lesson loading');
+  assert.equal(Object.keys(previous).length,0); assert.equal(ctx.activeCourseId,'fixture-course');
   finish(lesson); await pending; assert.ok(events.includes('render')); assert.equal(events.at(-1),'hide');
 }
 // Worksheet mode on a document that explains: asked once, and "Teach the

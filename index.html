@@ -9,9 +9,11 @@
          a WASM core, which needs 'wasm-unsafe-eval' in script-src (a WASM
          module is compiled, and CSP counts compiling as evaluating), fetches
          that core from jsdelivr and its language models from tessdata, which
-         is why both are in connect-src, and runs in a worker loaded from
-         jsdelivr rather than a Blob URL — worker-src names the CDN and
-         deliberately does not name blob:. None of it loads until a scan is
+         is why both are in connect-src. Both libraries' workers start from
+         a Blob URL that imports the CDN file, because a browser will not
+         construct a Worker from another origin directly; that is the blob:
+         in worker-src, and script-src still decides what it may import.
+         None of it loads until a scan is
          actually uploaded. No inline event handlers
          remain (see the two addEventListener calls that replaced onclick=
          attributes) and the inline script elements further down this
@@ -26,7 +28,7 @@
          X-Frame-Options aren't here on purpose — both are HTTP-header-only
          per spec, silently ignored in a meta tag, and GitHub Pages doesn't
          let this app set custom response headers. -->
-    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://cdn.jsdelivr.net 'sha256-oQnHnQvKi7y1+dB+f25NSz3D9afdzpOU/HN5bd2O2i0=' 'sha256-pCIcK7tGiEuFLlwGrhhG8kDwX6WLhIWGlEIsvAsSSaA=' 'sha256-00kaYpfwXz1wCBpEWYholZg4m5P33lp2BrBidA0wrD8=' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self'; font-src 'self'; connect-src 'self' https://kgkdkkqoebnpahvetwzk.supabase.co https://cdn.jsdelivr.net https://tessdata.projectnaptha.com; worker-src 'self' https://cdn.jsdelivr.net; child-src 'self' https://cdn.jsdelivr.net; object-src 'none'; base-uri 'self'; form-action 'self'">
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://cdn.jsdelivr.net 'sha256-oQnHnQvKi7y1+dB+f25NSz3D9afdzpOU/HN5bd2O2i0=' 'sha256-pCIcK7tGiEuFLlwGrhhG8kDwX6WLhIWGlEIsvAsSSaA=' 'sha256-00kaYpfwXz1wCBpEWYholZg4m5P33lp2BrBidA0wrD8=' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self'; font-src 'self'; connect-src 'self' https://kgkdkkqoebnpahvetwzk.supabase.co https://cdn.jsdelivr.net https://tessdata.projectnaptha.com; worker-src 'self' blob:; child-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'self'">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>AI Learning Path</title>
     <meta name="description" content="Turn a PDF or your own notes into an interactive, spaced-repetition learning path.">
@@ -1865,6 +1867,7 @@
             gap: var(--sp-2); flex-wrap: wrap; margin-bottom: var(--sp-2);
         }
         .account-card-head h3 { font-size: var(--fs-h3); font-weight: 800; }
+        #acctBilling { margin-top: var(--sp-2); }
         .account-card-note {
             font-size: var(--fs-sm); color: var(--text-muted); font-weight: 600;
             line-height: var(--lh-body); margin-bottom: var(--sp-4);
@@ -3260,6 +3263,20 @@
         [dir="rtl"] .vis-table th,
         [dir="rtl"] .vis-table td { text-align: right; }
 
+        /* The app's own words stay English inside a Hebrew course. Read as part of
+           a right-to-left line, their punctuation and numbers change sides:
+           "+20 XP" became "20+", "Not marked." became ".Not marked". */
+        [dir="rtl"] .step-eyebrow,
+        [dir="rtl"] .step-note,
+        [dir="rtl"] .analogy-label,
+        [dir="rtl"] .example-label,
+        [dir="rtl"] .why-label { direction: ltr; text-align: right; }
+        [dir="rtl"] .complete-screen .step-note { text-align: center; }
+        [dir="rtl"] .meta-chip,
+        [dir="rtl"] .cstat-val,
+        [dir="rtl"] .step-writing,
+        [dir="rtl"] .misconception-box strong { direction: ltr; unicode-bidi: isolate; }
+
         [dir="rtl"] .flow-arrow,
         [dir="rtl"] .cycle-arrow { transform: scaleX(-1); }
         /* A derivation and a formula legend read in the content's direction;
@@ -3296,6 +3313,7 @@
             .cmp-divider { width: 100%; height: 1px; }
             .flow-arrow { transform: rotate(90deg); }
             .vis-flow { flex-direction: column; align-items: center; }
+            .flow-node { flex: none; }   /* the 110px basis is a width; in a column it became height */
             .match-grid { gap: var(--sp-2); }
             .cycle-arrow { transform: rotate(90deg); }
             .cycle-ring { flex-direction: column; }
@@ -3648,7 +3666,7 @@
                     <button type="button" id="uploadSection" class="upload-section">
                         <span class="upload-icon" id="uploadIcon" aria-hidden="true"></span>
                         <span class="upload-text">Drop a PDF here, or click to browse</span>
-                        <span class="upload-hint">PDF or TXT, up to about 50 pages — or a bundle from <code>tools/pdf_prep</code>, which reads scans and long books whole</span>
+                        <span class="upload-hint">PDF or TXT, up to about 50 pages. Scanned and photographed pages work too.</span>
                     </button>
                     <input type="file" id="fileInput" accept=".pdf,.txt,.json">
                 </div>
@@ -4081,7 +4099,7 @@
         <button type="button" id="bootFailureReload">Reload</button>
     </div>
 
-    <script src="app.js?v=3788d397af"></script>
+    <script src="app.js?v=b9687af12e"></script>
     <script>
         // app.js sets window.__appBooted on its last line. If it isn't set by the
         // time the page settles, something stopped the script partway through.

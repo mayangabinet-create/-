@@ -740,6 +740,11 @@ console.log('\n== do it before you are told (explore) ==');
 
   const prompt = P.buildLessonPrompt({ name: 'x', description: 'y', importance: 'z' }, 'SOURCE');
   ok('the prompt asks for one', prompt.includes('"explore"'));
+  const placed = P.buildLessonPrompt({ name: 'x', description: 'y', importance: 'z' }, 'S', true, { before: ['Sums'], after: ['Roots', 'Graphs'] });
+  ok('a lesson is told what the rest of the course teaches',
+     placed.includes('may be used: Sums') && placed.includes('never needed or tested here: Roots; Graphs'));
+  ok('and keeps to its own concept when the course is not planned yet',
+     prompt.includes('Teach and test only this concept') && !prompt.includes('Taught later'));
   ok('and says it comes before the explanation', /explore.*BEFORE the explanation/s.test(prompt));
 }
 
@@ -851,7 +856,9 @@ console.log('\n== the lesson prompt ==');
   const widest = domains.flatMap(d =>
     [[0, 0], [3, 96], [3, 45]].map(([n, acc]) => {
       P.setHistory(n, acc);
-      return { d, n: P.buildLessonPrompt({ ...concept, domain: d }, '').length };
+      // 160 characters of names each way is the most generateLesson passes.
+      const others = { before: ['n'.repeat(160)], after: ['n'.repeat(160)] };
+      return { d, n: P.buildLessonPrompt({ ...concept, domain: d }, '', true, others).length };
     })).sort((a, b) => b.n - a.n)[0];
   P.setHistory(0, 0);
   P.setLearner(null);

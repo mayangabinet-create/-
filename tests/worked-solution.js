@@ -75,7 +75,12 @@ console.log('\n== what a step changed ==');
   const marked = (a, b) => (P.markChanges(a, b).match(/<mark>(.*?)<\/mark>/g) || []).map(m => m.replace(/<\/?mark>/g, '')).join(' ');
   ok('only what is new is marked', marked('8x − 12 = 20', '8x = 32') === '32', marked('8x − 12 = 20', '8x = 32'));
   ok('a decimal is one number', marked('2.5 + 1 = y', '3.5 = y') === '3.5');
-  ok('a number used twice counts twice', marked('3(x + 4)', '3·x + 3·4') === '3');
+  ok('a number carried over is not new, however often it appears', marked('3(x + 4)', '3·x + 3·4') === '');
+  ok('a new one is marked everywhere it appears', marked('x² − 49 = 0', '(x − 7)(x + 7) = 0') === '7 7');
+  const html = P.renderSolution({ problem: 'פרקו: x² + 7x + 10', lines: [
+    { text: 'המספרים הם 2 ו־5' }, { text: 'x² + 7x + 10 = (x + 2)(x + 5)' }] });
+  ok('a sentence in between does not hide what the next line adds',
+     (html.match(/<mark>(.*?)<\/mark>/g) || []).join('') === '<mark>2</mark><mark>5</mark>', html);
   ok('nothing is marked when everything is new', marked('a = b', '7 = 9') === '');
   ok('nor in a sentence, nor on a first line', marked('x = 1', 'לכן x = 2') === '' && marked('', 'x = 2') === '');
   ok('the text itself is untouched and escaped',

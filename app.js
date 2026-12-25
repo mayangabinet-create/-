@@ -1268,7 +1268,7 @@ ${planSchemaAndLanguage(`{
             return runs;
         }
 
-        const FORMULA_SKIP = 'svg, bdi, .solution, script, style, textarea, input';
+        const FORMULA_SKIP = 'svg, bdi, .solution [dir="ltr"], script, style, textarea, input';
 
         function isolateFormulas(root) {
             if (!root || !isRTL()) return;
@@ -1288,7 +1288,9 @@ ${planSchemaAndLanguage(`{
                     // No-break spaces, so "3(x + 4)" never splits across two
                     // lines. (white-space: nowrap on the <bdi> was tried: in
                     // Chromium it stopped the whole paragraph wrapping.)
-                    bdi.textContent = text.slice(start, end).replace(/ /g, '\u00A0');
+                    // One too long for a line may break, but only before an "=".
+                    const run = text.slice(start, end).replace(/ /g, '\u00A0');
+                    bdi.textContent = run.length > 24 ? run.replace(/\u00A0=/g, ' =') : run;
                     frag.appendChild(bdi);
                     at = end;
                 });
@@ -1455,20 +1457,17 @@ ${planSchemaAndLanguage(`{
 - Each card = ONE idea: a short heading, a figure, and ONE sentence under 20
   words. The figure teaches; the sentence says what to see in it.
 - Pitch it to the learner described below; if nobody is described, to a
-  serious adult new to this topic. Write like a good tutor talking to an
-  adult: direct and exact. No exclamation marks, no praise, no "let's dive
-  in", no cartoon analogies.
-- SHOW, don't only tell. If an idea has a shape, a quantity, a sequence or a
-  comparison in it, draw it; a rule or a calculation is worked step by step as
-  an "equation". Never describe in prose a figure the app could draw.
+  serious adult new to this topic. Direct and exact: no exclamation marks, no
+  praise, no "let's dive in", no cartoon analogies.
+- SHOW, don't only tell: draw a shape, a quantity, a sequence or a comparison;
+  work a rule or a calculation step by step as an "equation".
 - Distractors must be mistakes a real learner would make.
 - Vary where the correct answer sits.
-- Explanations must match the arithmetic shown, not a rule that merely
-  sounds right — check any sign, sum or size claim against those numbers.
+- Explanations must match the arithmetic shown: check every sign, sum and size.
 - Every question has exactly ONE defensible answer. Solve it yourself before
   writing it, then check each wrong option is really wrong: a partial
   factorisation is still a factorisation, so ask for the "fully factorised"
-  form. A learner marked wrong for a right answer stops trusting the lesson.
+  form.
 - A hook is a puzzle, a surprise or a situation the learner cares about — not
   the lesson's own question stated plainly.
 
@@ -1524,7 +1523,7 @@ ${lessonQuestionTypes()}`;
         // the exact single string every tier sent before caching split it up.
         // `generateLesson` passes false on Pro/Max, where those pieces are sent
         // as their own cached blocks ahead of this one instead of inside it.
-        function buildLessonPrompt(concept, excerpt, standalone = true) {
+        function buildLessonPrompt(concept, excerpt, standalone = true, others = null) {
             // A course planned by an older build has no kind, and a model can
             // still hand back a stray capital or a plural. Neither is worth
             // failing over — the playbook line is simply left out.
@@ -1537,7 +1536,10 @@ ${lessonQuestionTypes()}`;
 
 Description: ${concept.description}
 Why it matters: ${concept.importance}
-${excerpt ? `
+
+Teach and test only this concept: other rules in the material have lessons of
+their own, and a question that needs one cannot be answered here.
+${others?.before?.length ? `Already taught, may be used: ${others.before.join('; ')}\n` : ''}${others?.after?.length ? `Taught later, never needed or tested here: ${others.after.join('; ')}\n` : ''}${excerpt ? `
 SOURCE MATERIAL — this is the passage from the learner's own document where this concept appears:
 """
 ${excerpt}
@@ -1545,11 +1547,9 @@ ${excerpt}
 
 GROUNDING RULES (these override everything else):
 - Every fact, number, date, name, definition and example must come from the SOURCE MATERIAL above.
-- Quiz questions must be answerable from the SOURCE MATERIAL alone. Never test outside knowledge.
-- If the source states a specific figure or rule, use that exact figure or rule.
-- Do not add facts the source does not contain. If the source is thin on something, teach less rather than invent.
-- Wrong answer options should be plausible misreadings of the source, not facts from elsewhere.
-- Any [COURSE MATERIAL] above is background: use it to place this concept in the document, never as a source of facts or quiz answers.
+- Quiz questions must be answerable from it alone; wrong options are plausible misreadings of it.
+- Use its figures and rules exactly. Where it is thin, teach less rather than invent.
+- Any [COURSE MATERIAL] above is background, never a source of facts or quiz answers.
 ` : ''}
 ${languageRule()}
 ${standalone ? `
@@ -1572,7 +1572,7 @@ ${standalone ? `${lessonQuestionTypes()}
   "cards": [ { "idea": "Heading", "text": "ONE sentence", "visual": { "…": "the figure that shows this idea" }, "source": "Up to 12 words copied exactly from the SOURCE MATERIAL that back this card, or null" } ],
   "workedExample": {
     "problem": "A concrete problem", "answer": "The final answer", "visual": null,
-    "steps": [ { "action": "Next line of working", "why": "Why, briefly" } ]
+    "steps": [ { "action": "Next line of working: the maths alone where there is maths", "why": "Why, in under 8 words" } ]
   },
   "practice": {
     "problem": "A similar one for them to solve", "hint": "Revealed on request",
@@ -1592,37 +1592,33 @@ ${standalone ? `${lessonQuestionTypes()}
 }
 
 Quantities: 2-3 cards. 3-4 steps in workedExample. 4 quiz questions.
-Every card carries a visual, and no two cards the same type: a reader who only
-looks at the figures should still get the idea. Leave one out only where any
-figure would mislead. Choose each question's type for what it tests, not
-for variety; wherever the material is quantitative, make the learner work it
-out (numeric), since four options turn a calculation into a guess.
+Quiz question 1 is asked right after card 1 and question 2 right after card 2,
+so each uses only the cards before it.
+Every card carries a visual, no two the same type, unless any figure would
+mislead. Choose each question's type for what it tests, not for variety; where
+the material is quantitative, make the learner work it out (numeric).
 "correct" is a 0-based index.
 
-Exercises in the SOURCE MATERIAL, and their answers, are the learner's to
-solve: practise on new ones like them, never print their answers, unless the
-concept above is one; then solve it as the worked example. The challenge uses
-only ideas taught so far.
+Exercises in the SOURCE MATERIAL are the learner's to solve: practise on new
+ones like them, never print their answers, unless the concept above is one;
+then solve it as the worked example.
 
 "explore" comes BEFORE the explanation and matters most: the learner does
 something, sees what happens, and is told why afterwards. Its "visual" must be
-touchable — a slider that moves a result, reveal cards, a figure with parts to
-tap. One they can only look at is a card; write it as a card and omit this.
-Most concepts have nothing to touch: omit it then.
+touchable: a slider (it moves ONE variable), reveal cards, a figure with parts
+to tap. Most concepts have nothing to touch: omit it then.
 
 "hint" is shown only after a wrong answer, for a second try: point at the
 mistake, never give the answer.
 
 "whyWrong" (choice, blank and mistake questions): one short line per option
-naming the specific misunderstanding that leads to it, "" for the right one.
-The learner is shown the line for the option they picked, so write it to them:
-what they must have thought, not that they were wrong.
+naming the misunderstanding that leads to it, spoken to the learner in the
+lesson's language, not that they were wrong; "" for the right one.
 
-Two quiz questions test the SAME idea in different clothes (other numbers or
-context), so memorising one answer is not enough.
+Two quiz questions test the SAME idea in different clothes: other numbers or
+context.
 
-Keep every explanation, whyWrong line, hint and step to ONE short sentence:
-it is read on a phone mid-lesson.
+Every explanation, whyWrong line, hint and step is ONE short sentence.
 ${languageRule()}`;
         }
 
@@ -1675,7 +1671,17 @@ ${languageRule()}`;
             // template shelf for this course's concepts of this domain — only
             // the last block, the concept itself, is never cached.
             const cached = LESSON_CACHE_SPLIT && contextBudget() > 0;
-            const prompt = buildLessonPrompt(concept, excerpt, !cached);
+            // Lesson 1 starts while the rest of the course is still being planned,
+            // so its list may be short or missing.
+            const names = (courseData?.concepts || []).map(c => c?.name || '');
+            const at = names.indexOf(concept.name);
+            // Kept short: the server cuts a prompt that is too long, from the end.
+            const some = list => {
+                let room = 160;
+                return list.filter(n => n && (room -= n.length + 2) >= 0);
+            };
+            const others = at < 0 ? null : { before: some(names.slice(0, at).reverse()), after: some(names.slice(at + 1)) };
+            const prompt = buildLessonPrompt(concept, excerpt, !cached, others);
             const report = msg => { if (!quiet) showError(msg); };
 
             // Content blocks in one message are concatenated with no separator
@@ -5462,7 +5468,7 @@ ${String(excerpt || '').slice(0, VERIFY_EXCERPT_CHARS)}
             }
             const outputs = (v.outputs || [])
                 .filter(o => o && o.expr && tryExpr(o.expr, { ...constants, [variable]: value }) !== null)
-                .slice(0, 3)
+                .slice(0, 4)
                 .map(o => ({ label: String(o.label || ''), expr: String(o.expr),
                              unit: o.unit ? String(o.unit) : '', decimals: Math.max(0, Math.min(4, num(o.decimals, 2))) }));
             if (!outputs.length) return null;   // nothing computable: not a slider
@@ -8156,7 +8162,7 @@ ${excerpt}
             const opts = q.options.map((o, i) =>
                 `<button type="button" class="option" data-answer="${i}">${esc(o)}</button>`).join('');
             return `<h2 class="question-text blank-sentence">${sentence}</h2>
-                    <div class="step-note">Choose the word that fills the gap</div>
+                    <div class="step-note">Fill the gap</div>
                     <div class="options" id="answerOpts">${opts}</div>`;
         }
 
@@ -9361,16 +9367,10 @@ ${excerpt}
             const tokens = String(text || '').match(/\d+(?:[.,]\d+)*|[A-Za-z]+|\s+|[^\sA-Za-z\d]/g) || [];
             const isTerm = t => /[A-Za-z\d]/.test(t);
             if (!before || writingDir(text) === 'rtl') return esc(text);
-            const left = String(before).match(/\d+(?:[.,]\d+)*|[A-Za-z]+/g) || [];
-            const fresh = tokens.map(t => {
-                if (!isTerm(t)) return false;
-                const at = left.indexOf(t);
-                if (at < 0) return true;
-                left.splice(at, 1);
-                return false;
-            });
-            if (tokens.every((t, i) => !isTerm(t) || fresh[i])) return esc(text);
-            return tokens.map((t, i) => fresh[i] ? `<mark>${esc(t)}</mark>` : esc(t)).join('');
+            const had = new Set(String(before).match(/\d+(?:[.,]\d+)*|[A-Za-z]+/g) || []);
+            const fresh = t => isTerm(t) && !had.has(t);
+            if (tokens.every(t => !isTerm(t) || fresh(t))) return esc(text);
+            return tokens.map(t => fresh(t) ? `<mark>${esc(t)}</mark>` : esc(t)).join('');
         }
 
         // { problem, lines: [{ text, note }], answer } → HTML. Only the problem
@@ -9382,13 +9382,19 @@ ${excerpt}
                 if (nodes.length && sameWorking(nodes[nodes.length - 1].text, answer)) nodes[nodes.length - 1].final = true;
                 else nodes.push({ text: answer, note: ANSWER_LABEL[courseLanguage()] || 'Answer', final: true });
             }
+            // Each line is compared with the problem and the last line of maths
+            // before it: a sentence in between names numbers, it does not use them.
+            const before = n => {
+                const maths = nodes.slice(0, n).map(node => node.text).filter(t => writingDir(t) !== 'rtl');
+                return [problem, maths[maths.length - 1] || ''].join(' ').trim();
+            };
             return `
                 <div class="solution" id="${escAttr(id)}"${auto ? ' data-solution-auto' : ''}>
                     ${problem ? `<div class="sol-problem" dir="${writingDir(problem)}">${esc(problem)}</div>` : ''}
                     ${nodes.map((node, n) => `
                     <div class="sol-step${node.final ? ' is-final' : ''}" data-solution-line hidden>
                         <div class="sol-note">${node.note ? `<span dir="${writingDir(node.note)}">${esc(node.note)}</span>` : ''}</div>
-                        <div class="sol-line" dir="${writingDir(node.text)}">${markChanges(n ? nodes[n - 1].text : problem, node.text)}</div>
+                        <div class="sol-line" dir="${writingDir(node.text)}">${markChanges(before(n), node.text)}</div>
                     </div>`).join('')}
                 </div>`;
         }
@@ -9447,7 +9453,8 @@ ${excerpt}
             const w = l.workedExample;
             return `
                 <div class="step-eyebrow">Example</div>
-                ${renderVisual(w.visual)}
+                ${/* An equation here is the working itself: it would show the answer before the first step. */
+                    w.visual?.type === 'equation' ? '' : renderVisual(w.visual)}
                 ${renderSolution({
                     id: 'workedSolution',
                     problem: w.problem,

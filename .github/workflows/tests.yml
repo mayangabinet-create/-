@@ -70,7 +70,9 @@ jobs:
   # can't rebuild the schema from this repo alone. The test builds its own
   # fixture tables instead; see supabase/tests/database/rls_policies.test.sql.
   database:
-    runs-on: ubuntu-latest
+    # Pinned: 24.04 ships PostgreSQL 16, and later releases have no
+    # postgresql-16-pgtap package to install.
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
       - name: Install Postgres + pgTAP
